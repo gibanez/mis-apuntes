@@ -2,11 +2,14 @@ DirectoryIndex index.html index.php
 
 RewriteEngine On
 
-# Admin: SPA/estático — cualquier ruta cliente que no sea un archivo real cae al index.html del panel.
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteRule ^admin/ admin/index.html [L]
+# Some CGI/FastCGI hosts do not pass the Authorization header to PHP.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-# Todo lo que no sea archivo ni directorio real (ej. /api/*) cae al entry point de Slim.
+# API and the public site are handled by Slim; everything else is the SPA.
+RewriteRule ^api(/.*)?$ index.php [QSA,L]
+RewriteRule ^site(/.*)?$ index.php [QSA,L]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^ index.php [QSA,L]
+RewriteRule ^ index.html [QSA,L]

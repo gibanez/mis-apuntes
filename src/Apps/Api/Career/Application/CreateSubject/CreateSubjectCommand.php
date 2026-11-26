@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gaby\Apps\Api\Career\Application\CreateSubject;
+
+use Gaby\Apps\Api\Career\Domain\Subject;
+
+final class CreateSubjectCommand
+{
+    /** @var string */
+    public $careerId;
+
+    /** @var string */
+    public $name;
+
+    /** @var string|null */
+    public $description;
+
+    /** @var int|null */
+    public $semester;
+
+    /** @var int|null */
+    public $credits;
+
+    /** @var int|null */
+    public $workloadHours;
+
+    /** @var string */
+    public $status;
+
+    /** @var string|null */
+    public $teacherName;
+
+    /** @var string|null */
+    public $teacherPhone;
+
+    /** @var array<int, array<string, mixed>> */
+    public $schedules;
+
+    /** @var string */
+    public $kind;
+
+    /**
+     * @param array<int, array<string, mixed>> $schedules
+     */
+    public function __construct(
+        string $careerId,
+        string $name,
+        ?string $description,
+        ?int $semester,
+        ?int $credits,
+        ?int $workloadHours,
+        string $status,
+        ?string $teacherName = null,
+        ?string $teacherPhone = null,
+        array $schedules = [],
+        string $kind = Subject::KIND_REGULAR
+    ) {
+        $this->careerId = $careerId;
+        $this->name = $name;
+        $this->description = $description;
+        $this->semester = $semester;
+        $this->credits = $credits;
+        $this->workloadHours = $workloadHours;
+        $this->status = $status;
+        $this->teacherName = $teacherName;
+        $this->teacherPhone = $teacherPhone;
+        $this->schedules = $schedules;
+        $this->kind = $kind;
+    }
+}

@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+use Gaby\Apps\Api\Career\Application\CreateSubject\CreateSubjectCommand;
+use Gaby\Apps\Api\Career\Application\CreateSubject\CreateSubjectHandler;
+use Gaby\Apps\Api\Career\Domain\Career;
+use Gaby\Apps\Api\Career\Domain\Exception\CareerNotFoundException;
+use Gaby\Apps\Api\Career\Domain\Subject;
+use Gaby\Tests\Apps\Api\Career\Doubles\ImmediateTransactionManager;
+use Gaby\Tests\Apps\Api\Career\Doubles\InMemoryCareerRepository;
+use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectRepository;
+
+test('crea una materia dentro de una carrera', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Ingenieria');
+    $careers->save($career);
+
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $subject = $handler->handle(new CreateSubjectCommand(
+        $career->id(),
+        'Matematica I',
+        'Primer semestre',
+        1,
+        6,
+        96,
+        \Gaby\Apps\Api\Career\Domain\Subject::STATUS_ACTIVE
+    ));
+
+    expect($subject->careerId())->toBe($career->id());
+    expect($subject->semester())->toBe(1);
+    expect($subject->credits())->toBe(6);
+    expect($subject->kind())->toBe(Subject::KIND_REGULAR);
+    expect($subjects->findAllByCareer($career->id()))->toHaveCount(1);
+});
+
+test('crea una materia promocional', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Ingenieria');
+    $careers->save($career);
+
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $subject = $handler->handle(new CreateSubjectCommand(
+        $career->id(),
+        'Matematica I',
+        null,
+        1,
+        6,
+        96,
+        Subject::STATUS_ACTIVE,
+        null,
+        null,
+        [],
+        Subject::KIND_PROMOTIONAL
+    ));
+
+    expect($subject->kind())->toBe(Subject::KIND_PROMOTIONAL);
+    expect($subject->isPromotional())->toBeTrue();
+    expect($subject->toArray()['kind'])->toBe(Subject::KIND_PROMOTIONAL);
+});
+
+test('rechaza crear una materia en una carrera inexistente', function (): void {
+    $handler = new CreateSubjectHandler(
+        new InMemoryCareerRepository(),
+        new InMemorySubjectRepository(),
+        new ImmediateTransactionManager()
+    );
+
+    expect(function () use ($handler): void {
+        $handler->handle(new CreateSubjectCommand(
+            'missing-career',
+            'Matematica I',
+            null,
+            1,
+            6,
+            96,
+            \Gaby\Apps\Api\Career\Domain\Subject::STATUS_ACTIVE
+        ));
+    })->toThrow(CareerNotFoundException::class);
+});

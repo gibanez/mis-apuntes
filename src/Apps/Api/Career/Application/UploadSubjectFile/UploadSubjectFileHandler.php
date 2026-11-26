@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gaby\Apps\Api\Career\Application\UploadSubjectFile;
+
+use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
+use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
+use Gaby\Apps\Api\Career\Domain\OcrTextExtractorInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectFile;
+use Gaby\Apps\Api\Career\Domain\SubjectFileMarkdownEnqueuerInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectFileStorageInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectRepositoryInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectSection;
+use Gaby\Apps\Api\Career\Domain\SubjectSectionRepositoryInterface;
+use InvalidArgumentException;
+use Throwable;
+
+final class UploadSubjectFileHandler
+{
+    /** @var SubjectRepositoryInterface */
+    private $subjects;
+
+    /** @var SubjectFileRepositoryInterface */
+    private $files;
+
+    /** @var SubjectSectionRepositoryInterface */
+    private $sections;
+
+    /** @var SubjectFileStorageInterface */
+    private $storage;
+
+    /** @var OcrTextExtractorInterface|null */
+    private $ocr;
+
+    /** @var SubjectFileMarkdownEnqueuerInterface */
+    private $markdownEnqueuer;
+
+    public function __construct(
+        SubjectRepositoryInterface $subjects,
+        SubjectFileRepositoryInterface $files,
+        SubjectSectionRepositoryInterface $sections,
+        SubjectFileStorageInterface $storage,
+        SubjectFileMarkdownEnqueuerInterface $markdownEnqueuer,
+        ?OcrTextExtractorInterface $ocr = null
+    ) {
+        $this->subjects = $subjects;
+        $this->files = $files;
+        $this->sections = $sections;
+        $this->storage = $storage;
+        $this->markdownEnqueuer = $markdownEnqueuer;
+        $this->ocr = $ocr;
+    }
+
+    public function handle(UploadSubjectFileCommand $command): SubjectFile
+    {
+        if ($this->subjects->findById($command->subjectId) === null) {
+            throw SubjectNotFoundException::withId($command->subjectId);
+        }
+
+        $section = null;
+
+        if ($command->sectionId !== null) {
+            $section = $this->sections->findById($command->sectionId);
+
+            if ($section === null || !$section->belongsToSubject($command->subjectId)) {
+                throw SubjectSectionNotFoundException::withIdForSubject(
+                    $command->sectionId,
+                    $command->subjectId
+                );
+            }
+        }
+
+        if ($command->sizeBytes <= 0 || $command->sizeBytes > SubjectFile::MAX_SIZE_BYTES) {
+            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+        }
+
+        if ($command->temporaryPath === '' || !is_file($command->temporaryPath)) {
+            throw new InvalidArgumentException('Uploaded file was not found.');
+        }
+
+        $stored = $this->storage->store(
+            $command->subjectId,
+            $command->temporaryPath,
+            $command->originalName,
+            $command->mimeType,
+            $command->sizeBytes
+        );
+
+        $ocrText = null;
+
+        if ($this->ocr !== null && $this->ocr->supports($stored->mimeType())) {
+            try {
+                $ocrText = $this->ocr->extract($this->storage->absolutePath($stored->path()));
+            } catch (Throwable $error) {
+                // OCR is best-effort: an image still uploads if the engine fails.
+                $ocrText = null;
+            }
+        }
+
+        $file = SubjectFile::create(
+            $command->subjectId,
+            $command->originalName,
+            $stored->path(),
+            $stored->mimeType(),
+            $stored->sizeBytes(),
+            $ocrText
+        );
+
+        try {
+            $this->files->save($file);
+
+            if ($section instanceof SubjectSection) {
+                $this->sections->linkFile($section->id(), $file->id());
+            }
+
+            // Background work is requested here; the AI call never blocks the upload.
+            $this->markdownEnqueuer->enqueue($file->id());
+        } catch (Throwable $error) {
+            $this->files->delete($file->id());
+            $this->storage->delete($stored->path());
+            throw $error;
+        }
+
+        return $file;
+    }
+}

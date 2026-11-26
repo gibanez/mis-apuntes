@@ -1,6 +1,8 @@
 # Dependencias
 /vendor/
 /node_modules/
+/frontend/node_modules/
+/frontend/dist/
 
 # Entorno y secretos
 /.env
@@ -11,6 +13,8 @@
 /storage/*.sqlite
 /storage/*.sqlite3
 /storage/*.db
+/storage/*.sql
+/storage/*.lock
 
 # Deploy / paquetes
 /deploy/
@@ -19,6 +23,10 @@
 
 # Builds de frontend (si se agregan apps con build)
 /public/_astro/
+
+# Archivos subidos desde el panel (se guardan en public/media)
+/public/media/subjects/*
+!/public/media/subjects/.gitkeep
 
 # Herramientas
 .phpunit.result.cache

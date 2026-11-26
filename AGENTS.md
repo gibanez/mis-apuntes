@@ -5,6 +5,8 @@
 > Para reutilizarlo en otro proyecto: copiá este `AGENTS.md` a la raíz del proyecto, o referencialo desde el
 > `opencode.jsonc` del proyecto con `"instructions": ["~/Documents/php-ddd-base/AGENTS.md"]`.
 > Ver `README.md` de este repo para las tres formas de uso.
+>
+> **Este fork:** target **PHP 8.2** (`composer.json` → `config.platform.php = 8.2.0`) y **MySQL** (`DB_*` en `.env`). Donde esta base genérica diga PHP 7.4 o SQLite, aplica lo de acá + `proyect.md`.
 
 API REST en PHP con Slim 4. Código organizado por módulos con esquema DDD liviano (Domain / Application / Infrastructure). Este documento describe **cómo se construye el backend** y las reglas a seguir al generar código nuevo.
 
@@ -12,16 +14,16 @@ API REST en PHP con Slim 4. Código organizado por módulos con esquema DDD livi
 
 ## Stack y restricciones
 
-- **PHP 7.4** (verificar con `php -v` al arrancar un proyecto: la elección de versiones de paquetes depende de eso). Sin `enum` (usar constantes de clase), sin union types, sin named arguments, sin propiedades tipadas (se tipa con docblocks `/** @var string */`). Sí se usan tipos en parámetros/retornos de métodos (`?string`, `: void`, `: array`).
+- **PHP 8.2** en este fork (`php -v` al arrancar; `composer.json` fija el platform en 8.2.0). El estilo del código sigue siendo simple: constantes de clase en vez de enums, docblocks `/** @var string */` en vez de propiedades tipadas, y tipos en parámetros/retornos (`?string`, `: void`, `: array`). Verificado con PHP 8.2.36.
 - Paquetes (`composer.json`):
   - `slim/slim ^4` + `nyholm/psr7` + `nyholm/psr7-server` (Slim 4 no trae implementación PSR-7).
-  - `php-di/php-di ^6` — **v6, no v7** (v7 pide PHP 8; v5 no implementa PSR-11 y Slim 4 lo rechaza). El helper es `DI\autowire()`.
+  - `php-di/php-di ^6` — se conserva v6 (v7 pide PHP 8 y funcionaría con el target 8.2, pero no se migró; v5 no implementa PSR-11 y Slim 4 lo rechaza). El helper es `DI\autowire()`.
   - `ramsey/uuid ^4.2` — ids.
   - `robmorgan/phinx ^0.14` — migraciones.
-  - `lcobucci/jwt ^4` — JWT. **No usar `firebase/php-jwt`**: todas sus versiones compatibles con PHP 7.4 (<7.0) tienen una advisory sin parche (CVE-2025-45769) y Composer las bloquea.
+  - `lcobucci/jwt ^4` — JWT. **No usar `firebase/php-jwt`**: las versiones antiguas tienen una advisory sin parche (CVE-2025-45769) y Composer las bloquea.
   - dev: `pestphp/pest ^1.23` (requiere `"config": {"allow-plugins": {"pestphp/pest-plugin": true}}`).
 - Composer bloquea paquetes con advisories de seguridad: si una instalación falla por eso, buscar una alternativa en vez de desactivar el chequeo.
-- Si `composer require` elige una versión que exige PHP 8, instalar la última compatible con 7.4 de forma explícita (`composer require "paquete:^X"`).
+- Si `composer require` elige una versión incompatible con el platform 8.2, fijar explícitamente la última compatible (`composer require "paquete:^X"`).
 
 ## Estructura de carpetas
 
@@ -38,10 +40,10 @@ src/
                 Domain/
                 Application/
                 Infrastructure/
-    Shared/                  # infraestructura transversal (Config/Env, Http/JsonResponseTrait, Persistence/SqliteConnection, Container/definitions)
+    Shared/                  # infraestructura transversal (Config/Env, Http/JsonResponseTrait, Persistence/MysqlConnection, Container/definitions)
     tests/                   # espejo de src/Apps (ver Tests)
-database/migrations/         # migraciones Phinx
-storage/                     # base SQLite y archivos no públicos
+database/                    # migraciones Phinx + create_database.php
+storage/                     # archivos no públicos (no hay base de datos en archivo)
 phinx.php  phpunit.xml  composer.json  .env
 ```
 
@@ -53,7 +55,7 @@ Namespace: `{Root}\Apps\{App}\{Modulo}\{Capa}\...`; compartido: `{Root}\Shared\.
 - **Application**: casos de uso. **Un directorio por caso de uso** con un `Command`/`Query` (DTO de propiedades públicas con constructor tipado) y un `Handler` con un método `handle(...)`. Depende de `Domain`, nunca de `Infrastructure`.
 - **Infrastructure**: implementaciones concretas.
   - `Http/{Modulo}Controller.php`: un método por acción REST (`create`, `list`, `show`, `update`, `delete`). Recibe `Request`/`Response` PSR-7, valida campos obligatorios (422), normaliza entradas (`''` → `null`, strings → bool), llama al handler y **traduce excepciones de dominio a HTTP** (404 no existe, 409 conflicto/duplicado, 422 validación, 401 auth). Respuestas siempre JSON vía `JsonResponseTrait`; los borrados devuelven 204 sin cuerpo.
-  - `Persistence/Sqlite{Modulo}Repository.php`: implementa `{Modulo}RepositoryInterface`.
+  - `Persistence/Mysql{Modulo}Repository.php`: implementa `{Modulo}RepositoryInterface`.
   - `routes.php`: solo registra rutas apuntando a `[Controller::class, 'metodo']`.
   - `definitions.php`: solo si hay algo que no se pueda autowirear (típicamente el bind interface → implementación).
 
@@ -70,10 +72,10 @@ Todas las entidades usan UUID v4 (string): `Uuid::uuid4()->toString()` dentro de
 
 ```sql
 INSERT INTO tabla (id, ...) VALUES (:id, ...)
-ON CONFLICT(id) DO UPDATE SET campo = excluded.campo, ...
+ON DUPLICATE KEY UPDATE campo = VALUES(campo), ...
 ```
 
-Otras convenciones de repositorio: booleanos como `1`/`0` y se rehidratan con `(bool)`; listados `ORDER BY rowid ASC`; `findById` devuelve `?Entidad`; para "existe por X excluyendo este id" usar `existsByX(string $x, ?string $excludeId = null)`.
+MySQL no tiene `rowid`: si un listado necesita orden por inserción, agregar una columna `seq INT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE` (ver migración `20261124120007_add_mysql_order_columns.php`) y ordenar por `seq`. Otras convenciones: booleanos como `1`/`0` y se rehidratan con `(bool)`; `findById` devuelve `?Entidad`; para "existe por X excluyendo este id" usar `existsByX(string $x, ?string $excludeId = null)`.
 
 ## Inyección de dependencias (PHP-DI, autowiring)
 
@@ -84,11 +86,11 @@ Solo se declara lo que no se puede inferir:
 ```php
 // Infrastructure/definitions.php del módulo
 use function DI\autowire;
-return [ {Modulo}RepositoryInterface::class => autowire(Sqlite{Modulo}Repository::class) ];
+return [ {Modulo}RepositoryInterface::class => autowire(Mysql{Modulo}Repository::class) ];
 
 // Shared/Infrastructure/Container/definitions.php — recursos compartidos
 use function DI\factory;
-return [ \PDO::class => factory(function () { return SqliteConnection::create(); }) ];
+return [ \PDO::class => factory(function () { return MysqlConnection::create(); }) ];
 ```
 
 Las definiciones se agregan **en cascada**, igual que las rutas: `src/Apps/definitions.php` (Shared + apps) → `src/Apps/{App}/definitions.php` (`array_merge(require ...)` de cada módulo). Un módulo nuevo suma una línea ahí; **nunca se toca `public/index.php`**. Cuidar la coma del último `require` dentro del `array_merge`.
@@ -117,26 +119,26 @@ $group->group('', function (RouteCollectorProxy $writeGroup) {     // protegido
 
 - `Config/Env.php`: lee `.env` (`KEY=VALUE`, ignora vacías y `#`), cacheado en una propiedad estática. `Env::get($key, $default = null)` y `Env::rootPath()` (raíz del proyecto, calculada con `dirname(__DIR__, N)`).
 - `Http/JsonResponseTrait.php`: `json(Response $response, array $payload, int $status): Response` — escribe `json_encode`, header `Content-Type: application/json` y status. Los controllers lo usan con `use JsonResponseTrait;`.
-- `Persistence/SqliteConnection.php`: `create(): PDO` (singleton) a SQLite; ruta desde `.env` (`DB_PATH`, relativa a la raíz); crea la carpeta si falta; `ERRMODE_EXCEPTION` y `PRAGMA foreign_keys = ON`.
+- `Persistence/MysqlConnection.php`: `create(): PDO` (singleton) a MySQL con `mysql:host=…;port=…;dbname=…;charset=utf8mb4`; parámetros desde `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_CHARSET`); `ERRMODE_EXCEPTION`, `FETCH_ASSOC`, `EMULATE_PREPARES=false`.
 - `Container/definitions.php`: el bind de `\PDO::class` de arriba.
 
-`.env` mínimo: `DB_PATH=storage/database.sqlite`, `JWT_SECRET=<64 hex>`, `JWT_TTL=3600`, `APP_TIMEZONE=...`. **El `.env` y `storage/` nunca deben quedar accesibles por HTTP.**
+`.env` mínimo: `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_NAME=<base>`, `DB_USER=<usuario>`, `DB_PASS=<password>`, `DB_CHARSET=utf8mb4`, `DB_COLLATION=utf8mb4_unicode_ci`, `JWT_SECRET=<64 hex>`, `JWT_TTL=3600`, `APP_TIMEZONE=...`. **El `.env` nunca debe quedar accesible por HTTP.**
 
 ## Migraciones (Phinx)
 
 - **Ningún repositorio crea tablas.** Todo el esquema vive en `database/migrations/`, una migración por tabla/cambio (`vendor/bin/phinx create CreateXTable`).
-- `phinx.php` lee `DB_PATH` del mismo `.env` y usa el adapter `sqlite` con `'suffix' => ''` (si no, Phinx le agrega `.sqlite3`).
+- `phinx.php` lee los mismos `DB_*` del `.env` y usa el adapter `mysql` (`host`, `port`, `name`, `user`, `pass`, `charset`, `collation`). La base vacía se crea con `php database/create_database.php` (o `CREATE DATABASE ... CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`).
 - Comandos: `vendor/bin/phinx migrate | rollback | status`.
-- Tablas con id UUID: `$this->table('x', ['id' => false, 'primary_key' => 'id'])` + `addColumn('id', 'string', ['limit' => 36])`. FKs: `addForeignKey('col', 'otra', 'id', ['delete' => 'SET_NULL'|'CASCADE', 'update' => 'CASCADE'])`.
+- Tablas con id UUID: `$this->table('x', ['id' => false, 'primary_key' => 'id'])` + `addColumn('id', 'string', ['limit' => 36, 'null' => false])` (MySQL exige PK `NOT NULL`). FKs: `addForeignKey('col', 'otra', 'id', ['delete' => 'SET_NULL'|'CASCADE', 'update' => 'CASCADE'])`.
 - **Trampas conocidas:**
   - Dos `phinx create` en el mismo segundo producen el **mismo timestamp** y chocan: renombrar el archivo de una (el nombre de clase no cambia).
-  - SQLite no altera FKs/columnas: Phinx reconstruye la tabla en `changeColumn`/`removeColumn`/`addForeignKey` sobre tabla existente. Funciona, pero con `foreign_keys` activo **el orden importa**: antes de borrar o reconstruir una tabla referenciada, repuntar o reconstruir primero las tablas hijas (si no, un `ON DELETE CASCADE` borra datos). En cambios con datos, usar SQL explícito en `up()` con `$this->execute(...)`: crear tabla nueva → copiar → borrar vieja → renombrar → recrear índices.
+  - MySQL sí altera columnas y FKs, pero con datos conviene SQL explícito en `up()` con `$this->execute(...)`: crear tabla nueva → copiar con `INSERT ... SELECT` → borrar vieja → renombrar → recrear índices. Si hay `ON DELETE CASCADE`, revisar el orden de las tablas hijas antes de borrar una padre.
   - Validar precondiciones **antes** de escribir (ej. contar filas huérfanas y lanzar excepción): Phinx envuelve la migración en una transacción y la excepción hace rollback.
-  - Migraciones de datos irreversibles: `down()` lanza `Phinx\Migration\IrreversibleMigrationException`. Antes de correrlas, copiar `storage/database.sqlite`.
+  - Migraciones de datos irreversibles: `down()` lanza `Phinx\Migration\IrreversibleMigrationException`. Antes de correrlas, hacer un backup con `mysqldump`.
   - No editar migraciones ya aplicadas: agregar una nueva (el historial queda en `phinxlog`).
-  - Verificar después con `PRAGMA foreign_key_check` y contando filas.
-  - **Quitar una columna de una tabla "padre" (con hijas `ON DELETE CASCADE`) no se hace**: el `SQLite` de PHP 7.4 es 3.31 (`DROP COLUMN` llegó en 3.35) y reconstruir la tabla dentro de la transacción de Phinx borraría en cascada a las hijas (`PRAGMA foreign_keys=OFF` no tiene efecto dentro de una transacción). En su lugar: crear la tabla nueva, **copiar los datos con `INSERT ... SELECT`** y dejar las columnas viejas **sin usar** (nullable, sin leer ni escribir, anotado en la migración).
-- Hosting sin SSH (ej. InfinityFree): no se puede correr Phinx en el server; se sube el `database.sqlite` ya migrado (pisa el del server).
+  - Verificar después con `SHOW CREATE TABLE`, `SELECT COUNT(*)` y consultando la tabla `phinxlog`.
+  - Quitar una columna de una tabla "padre" con hijas `ON DELETE CASCADE`: en MySQL 8 `DROP COLUMN` existe, pero antes de ejecutarlo hay que revisar FKs y hacer backup; con datos importantes usar tabla nueva + `INSERT ... SELECT` + validación.
+- Hosting sin SSH: no hay archivo de base para subir; hay que correr `phinx migrate` en el server (o importar un `mysqldump` desde local), con `vendor/` y `.env` correctos.
 
 ## Tests (Pest)
 
@@ -166,6 +168,14 @@ $group->group('', function (RouteCollectorProxy $writeGroup) {     // protegido
 - **Vigencia por fechas + destacado**: campos `starts_at`/`ends_at` (`Y-m-d`, nulos = sin límite, ambos inclusivos) y `featured`. La regla vive en `isVisibleOn($today)` del dominio (único lugar); `endsAt < startsAt` o fecha inválida lanza `InvalidDateRangeException` (422). El listado acepta `?visible=1` y `?featured=1` y filtra en el handler usando la regla del dominio; **sin filtros devuelve todo** (para el panel). Cuidar `''` → `null` en el controller.
 - **Media polimórfico compartido** (imágenes/videos de varios tipos de entidad): tabla `media(id, owner_type, owner_id, type, path, original_filename, mime_type, position)` **sin FK**. Un `MediaController` único registrado por loop en las rutas de cada dueño (`GET|POST /{recurso}/{id}/media`, `DELETE .../media/{mediaId}`) con `setArgument('ownerType', ...)`. Interface `OwnerExistenceCheckerInterface` en Domain (la implementación en Infrastructure usa los repositorios de los dueños). Borrar un dueño llama a `DeleteOwnerMediaHandler` (borra archivos y filas): al no haber FK, **es la única forma**. Borrar un `Media` suelto exige que pertenezca al dueño de la URL (si no, 404). Archivos en `public/media/{recurso}/{ownerId}/{uuid}.{ext}`; el `type` se **infiere del MIME** con whitelist (jpeg/png/webp/gif → image; mp4/webm/quicktime → video; otro → 422), límite 10 MB; `store()` (depende de PSR-7) vive en la clase concreta de storage, y a `Application` solo se le expone `delete()` mediante `MediaStorageInterface`. Sumar un tipo de dueño nuevo = constante + entrada en el loop de rutas + `case` en el checker + llamada al cleanup en su `Delete*Handler`.
 - **Value object de entrada** (ej. teléfono normalizado a una forma canónica): vive en `Domain`, se construye en el **controller** (`Phone::fromInput`, lanza excepción → 422) y entra a `Application` ya normalizado, para que las búsquedas por ese campo siempre comparen la misma forma.
+- **Sub-entidad con CRUD anidado** (ej. `Subject` dentro de `Career`): no va en un módulo aparte; vive en `Domain` del padre con su propia interfaz de repositorio y su entidad con `parentId`. La FK lleva `ON DELETE CASCADE` y las rutas son `/padres/{parentId}/hijos` (en este proyecto, `/careers/{careerId}/subjects`). Todo handler de la sub-entidad verifica que el padre de la URL exista y que el hijo pertenezca a ese padre (404 si no). El `show` del padre puede incluir el array de hijos usando el handler de listado del mismo módulo.
+- **SPA en el mismo origen**: Vite + Vue 3 (acá también Element Plus) compila a `public/{panel}/` con `base: '/{panel}/'` y `emptyOutDir: false` si convive con archivos del sitio. Si el panel **es la app principal**, compilar directo a `public/` con `base: '/'` y `emptyOutDir: false` (para no borrar assets del sitio); la fuente vive en `{raíz}/frontend/` y el build se sube como estático. Vue Router usa history mode; hace falta un fallback que sirva `index.html` para las rutas de la SPA, **sin capturar `/api/*`** (debe seguir devolviendo 404 JSON). Si hay un sitio público, mudarlo a un prefijo propio (ej. `/site`) y mandarlo a Slim desde el `.htaccess`. El JWT va en `localStorage` y un interceptor de axios lo manda como `Authorization: Bearer …`, limpiándolo y redirigiendo al login ante un 401.
+- **Registro público de usuarios**: caso de uso en el módulo `Auth` (`RegisterCommand`/`RegisterHandler`/`RegisterResult`) contra interfaces de `Domain` del módulo `User`: `existsByEmail()` para la unicidad, `User::create()` (hashea la password en el dominio) y `TokenGeneratorInterface` para auto-login. La ruta es pública y devuelve `201 {token,user}`; email duplicado → `409`, validación de entrada (email y longitud de password) → `422` en el controller. El store del front persiste `{token,user}` igual que en el login.
+- **Horario semanal de una entidad** (ej. `Subject`): si puede tener **más de un día/rango por semana**, es una sub-entidad (`SubjectSchedule`) con tabla propia (`subject_schedules`, FK con `ON DELETE CASCADE`), no columnas en la tabla padre. Los días son constantes de clase ordenadas (`monday`…`sunday`) y la entidad normaliza el día a minúsculas y las horas `HH:MM:SS` de MySQL a `HH:MM`. Cada bloque exige los tres campos juntos y `end > start`; `InvalidScheduleException` se traduce a `422` en el controller. `toArray()` expone `schedules: [...]` y el front arma la grilla desde ese array. Alta/edición van dentro de `TransactionManagerInterface::transactional()` (repo: upsert del padre + `DELETE`/`INSERT` de los bloques). Si recién se migra desde columnas nullable únicas, la migración copia los valores viejos a la tabla hija con `UUID()` y `NOT EXISTS`, y se hace idempotente (`hasTable()`/`hasColumn()`) porque MySQL no revierte DDL dentro de la transacción de Phinx.
+- **Interfaz first mobile**: diseñar primero para ~390 px y recién después escalar con media queries. Tablas y grillas anchas conviven con tarjetas/listas para móvil; los diálogos se ajustan al ancho del viewport (`width="min(600px, calc(100vw - 24px))"`). El modo oscuro, si se ofrece, es opt-in del usuario (toggle con persistencia en `localStorage` y respeto inicial de `prefers-color-scheme`), usando los css-vars de Element Plus bajo la clase `dark` de `<html>`. En un `el-menu` horizontal, Element Plus colapsa los ítems que no caben en un submenú “...”: si el menú mobile debe mostrar siempre todas las opciones, usar `:ellipsis="false"` y `overflow-x: auto` en el contenedor.
+- **Archivos adjuntos como sub-entidad con storage local** (ej. `SubjectFile` dentro de `Career`): si los archivos no tienen ciclo de vida sin su entidad padre, no crear un módulo aparte ni una tabla polimórfica. Tabla `entity_files` con FK `ON DELETE CASCADE` al padre; domain con la entidad, `StoredFile`, interfaces de repositorio y storage y `FileNotFoundException`; `Application` con casos finos (`Upload`, `List`, `Delete`); Infrastructure con el repositorio MySQL y el storage que escribe en `public/media/{recurso}/{ownerId}/{random}.{ext}`. La entidad genera el UUID (id de la fila); el storage decide el nombre final en disco (bytes aleatorios) y la extensión a partir de un MIME whitelist chequeado **en el servidor** (límite 10 MB). Si la persistencia falla después de mover el archivo, el handler lo borra. El borrado suelto exige que el archivo pertenezca al padre de la URL (404 si no). **La FK cascada borra las filas pero no los archivos en disco**: al borrar el padre hay que llamar a un handler de cleanup (ver el patrón de media polimórfico). En el front con axios, quitar el header `Content-Type` cuando el body sea `FormData` para que el navegador ponga el boundary multipart; ofrecer clic y drag & drop con un diálogo que preseleccione el padre cuando hay uno solo.
+- **Valor por defecto inteligente en formularios**: cuando un formulario depende de otra entidad y sólo hay un registro, preseleccionarlo y mostrarlo readonly con una aclaración (evita obligar a elegir); con varios, `el-select`; con cero, bloquear el guardado y ofrecer un link al ABM correspondiente. Vale para crear una materia (una sola carrera) y para asociar un archivo (una sola materia).
+- **OCR local best-effort**: si hay que extraer texto de imágenes y el servidor tiene SSH, usar Tesseract local desde PHP (`symfony/process` con argumentos en array, nunca shell) antes que una API cloud. La capacidad se expone como interfaz en `Domain` (`supports($mimeType)` / `extract($absolutePath)`) y se bindea en `Infrastructure/definitions.php`; el storage aporta `absolutePath()` para que `Application` no conozca rutas físicas. Guardar el texto en una columna nullable de la entidad (migración nueva). Intentarlo al subir imágenes pero **sin romper la subida** si el motor falla, y sumar un endpoint manual para re-extraer archivos ya guardados. Variables típicas: `TESSERACT_PATH`, `TESSERACT_LANG=spa`, `TESSERACT_TIMEOUT`.
 
 ## Entry point, `.htaccess` y deploy (lado backend)
 
@@ -188,16 +198,16 @@ $group->group('', function (RouteCollectorProxy $writeGroup) {     // protegido
 9. El esquema solo por migración Phinx; no editar migraciones aplicadas.
 10. Cada módulo con lógica de dominio o de aplicación trae tests (con doubles en `Doubles/`).
 11. Validaciones de entrada y traducción de excepciones a HTTP solo en el controller.
-12. Respetar las restricciones de PHP 7.4 (sin enums, union types ni named args).
+12. Mantener el estilo simple acordado (sin enums, union types ni named args) aunque PHP 8.2 lo permita.
 13. Dejar documentado en este archivo cualquier patrón o decisión nueva que otro módulo pueda reutilizar.
 
 ## Arranque de un proyecto nuevo (checklist)
 
 1. `composer init`; instalar los paquetes de arriba; `autoload` PSR-4 `{Root}\\` → `src/` y `autoload-dev` `{Root}\\Tests\\` → `src/tests/`.
 2. Crear `public/index.php` (bootstrap), `public/.htaccess`, `src/Apps/routes.php`, `src/Apps/definitions.php`, `src/Apps/{App}/routes.php` (con `/ping`) y `definitions.php`.
-3. Copiar/crear `src/Shared/` (Env, JsonResponseTrait, SqliteConnection, Container/definitions con `PDO` y `ResponseFactoryInterface`).
-4. `.env` (`DB_PATH`, `JWT_SECRET`, `JWT_TTL`, `APP_TIMEZONE`, `APP_DEBUG`), `phinx.php`, `phpunit.xml`, carpetas `database/migrations` y `storage`.
-5. Primer módulo (ej. el de usuarios administradores) y el módulo `Auth`; primer migración; `vendor/bin/pest`; `php -S localhost:9980 -t public` y probar `/api/ping`.
+3. Copiar/crear `src/Shared/` (Env, JsonResponseTrait, MysqlConnection, Container/definitions con `PDO` y `ResponseFactoryInterface`).
+4. `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_CHARSET`, `DB_COLLATION`, `JWT_SECRET`, `JWT_TTL`, `APP_TIMEZONE`, `APP_DEBUG`), `phinx.php`, `phpunit.xml`, carpetas `database/migrations` y `storage`.
+5. Crear la base con `php database/create_database.php`; primer módulo (ej. usuarios administradores) y `Auth`; primera migración; `vendor/bin/pest`; `php -S localhost:9980 -t public` y probar `/api/ping`.
 
 ## Gotchas de desarrollo en Windows (Git Bash / XAMPP)
 

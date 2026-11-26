@@ -4,42 +4,46 @@ declare(strict_types=1);
 
 namespace Gaby\Apps\Api\Auth\Application\Login;
 
-use Gaby\Apps\Api\Admin\Domain\AdminRepositoryInterface;
 use Gaby\Apps\Api\Auth\Domain\Exception\InvalidCredentialsException;
 use Gaby\Apps\Api\Auth\Domain\TokenGeneratorInterface;
+use Gaby\Apps\Api\User\Domain\UserRepositoryInterface;
 
 final class LoginHandler
 {
-    /** @var AdminRepositoryInterface */
-    private $admins;
+    /** @var UserRepositoryInterface */
+    private $users;
 
     /** @var TokenGeneratorInterface */
     private $tokens;
 
-    public function __construct(AdminRepositoryInterface $admins, TokenGeneratorInterface $tokens)
+    public function __construct(UserRepositoryInterface $users, TokenGeneratorInterface $tokens)
     {
-        $this->admins = $admins;
+        $this->users = $users;
         $this->tokens = $tokens;
     }
 
     public function handle(LoginCommand $command): LoginResult
     {
-        $admin = $this->admins->findByEmail($command->email);
+        $user = $this->users->findByEmail($command->email);
 
-        if ($admin === null || !$admin->isActive()) {
+        if ($user === null || !$user->isActive()) {
             throw InvalidCredentialsException::create();
         }
 
-        if (!password_verify($command->password, $admin->passwordHash())) {
+        // Google-only users have no local password, so they cannot log in here.
+        $passwordHash = $user->passwordHash();
+
+        if ($passwordHash === null || !password_verify($command->password, $passwordHash)) {
             throw InvalidCredentialsException::create();
         }
 
-        $token = $this->tokens->generate($admin->id(), $admin->email());
+        $token = $this->tokens->generate($user->id(), $user->email());
 
         return new LoginResult($token, [
-            'id' => $admin->id(),
-            'name' => $admin->name(),
-            'email' => $admin->email(),
+            'id' => $user->id(),
+            'name' => $user->name(),
+            'email' => $user->email(),
+            'provider' => $user->provider(),
         ]);
     }
 }

@@ -1,0 +1,249 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gaby\Apps\Api\Career\Domain;
+
+use InvalidArgumentException;
+use Ramsey\Uuid\Uuid;
+
+/**
+ * A file attached to a subject. The entity owns the UUID; the storage only
+ * decides the final filename on disk. The AI Markdown fields are filled by a
+ * background task and are part of the file so the chat context can read them.
+ */
+final class SubjectFile
+{
+    public const MAX_SIZE_BYTES = 10485760; // 10 MB
+
+    public const MARKDOWN_STATUS_PENDING = 'pending';
+    public const MARKDOWN_STATUS_PROCESSING = 'processing';
+    public const MARKDOWN_STATUS_DONE = 'done';
+    public const MARKDOWN_STATUS_FAILED = 'failed';
+
+    /** @var array<string, string> */
+    private const MIME_EXTENSIONS = [
+        'application/pdf' => 'pdf',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/vnd.ms-powerpoint' => 'ppt',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+        'text/plain' => 'txt',
+        'text/markdown' => 'md',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        'application/zip' => 'zip',
+    ];
+
+    /** @var string */
+    private $id;
+
+    /** @var string */
+    private $subjectId;
+
+    /** @var string */
+    private $originalName;
+
+    /** @var string */
+    private $path;
+
+    /** @var string */
+    private $mimeType;
+
+    /** @var int */
+    private $sizeBytes;
+
+    /** @var string|null */
+    private $ocrText;
+
+    /** @var string|null */
+    private $aiMarkdown;
+
+    /** @var string|null */
+    private $aiMarkdownStatus;
+
+    /** @var string|null */
+    private $aiMarkdownError;
+
+    private function __construct(
+        string $id,
+        string $subjectId,
+        string $originalName,
+        string $path,
+        string $mimeType,
+        int $sizeBytes,
+        ?string $ocrText = null,
+        ?string $aiMarkdown = null,
+        ?string $aiMarkdownStatus = null,
+        ?string $aiMarkdownError = null
+    ) {
+        $this->id = $id;
+        $this->subjectId = $subjectId;
+        $this->originalName = $originalName;
+        $this->path = $path;
+        $this->mimeType = $mimeType;
+        $this->sizeBytes = $sizeBytes;
+        $this->ocrText = $ocrText;
+        $this->aiMarkdown = $aiMarkdown;
+        $this->aiMarkdownStatus = $aiMarkdownStatus;
+        $this->aiMarkdownError = $aiMarkdownError;
+    }
+
+    public static function create(
+        string $subjectId,
+        string $originalName,
+        string $path,
+        string $mimeType,
+        int $sizeBytes,
+        ?string $ocrText = null
+    ): self {
+        if ($sizeBytes <= 0 || $sizeBytes > self::MAX_SIZE_BYTES) {
+            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+        }
+
+        if (self::extensionForMime($mimeType) === '') {
+            throw new InvalidArgumentException('Unsupported file type.');
+        }
+
+        return new self(
+            Uuid::uuid4()->toString(),
+            $subjectId,
+            basename($originalName),
+            $path,
+            $mimeType,
+            $sizeBytes,
+            $ocrText,
+            null,
+            self::MARKDOWN_STATUS_PENDING
+        );
+    }
+
+    public static function fromPersistence(
+        string $id,
+        string $subjectId,
+        string $originalName,
+        string $path,
+        string $mimeType,
+        int $sizeBytes,
+        ?string $ocrText = null,
+        ?string $aiMarkdown = null,
+        ?string $aiMarkdownStatus = null,
+        ?string $aiMarkdownError = null
+    ): self {
+        return new self(
+            $id,
+            $subjectId,
+            $originalName,
+            $path,
+            $mimeType,
+            $sizeBytes,
+            $ocrText,
+            $aiMarkdown,
+            $aiMarkdownStatus,
+            $aiMarkdownError
+        );
+    }
+
+    public static function extensionForMime(string $mimeType): string
+    {
+        $mime = strtolower(trim($mimeType));
+
+        return isset(self::MIME_EXTENSIONS[$mime]) ? self::MIME_EXTENSIONS[$mime] : '';
+    }
+
+    public function id(): string
+    {
+        return $this->id;
+    }
+
+    public function subjectId(): string
+    {
+        return $this->subjectId;
+    }
+
+    public function originalName(): string
+    {
+        return $this->originalName;
+    }
+
+    public function path(): string
+    {
+        return $this->path;
+    }
+
+    public function mimeType(): string
+    {
+        return $this->mimeType;
+    }
+
+    public function sizeBytes(): int
+    {
+        return $this->sizeBytes;
+    }
+
+    public function ocrText(): ?string
+    {
+        return $this->ocrText;
+    }
+
+    public function aiMarkdown(): ?string
+    {
+        return $this->aiMarkdown;
+    }
+
+    public function aiMarkdownStatus(): ?string
+    {
+        return $this->aiMarkdownStatus;
+    }
+
+    public function aiMarkdownError(): ?string
+    {
+        return $this->aiMarkdownError;
+    }
+
+    public function withOcrText(string $text): self
+    {
+        $copy = clone $this;
+        $copy->ocrText = $text;
+
+        return $copy;
+    }
+
+    public function withAiMarkdownState(?string $markdown, string $status, ?string $error = null): self
+    {
+        $copy = clone $this;
+        $copy->aiMarkdown = $markdown;
+        $copy->aiMarkdownStatus = $status;
+        $copy->aiMarkdownError = $error;
+
+        return $copy;
+    }
+
+    public function belongsToSubject(string $subjectId): bool
+    {
+        return $this->subjectId === $subjectId;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'subjectId' => $this->subjectId,
+            'originalName' => $this->originalName,
+            'url' => '/' . ltrim($this->path, '/'),
+            'mimeType' => $this->mimeType,
+            'sizeBytes' => $this->sizeBytes,
+            'ocrText' => $this->ocrText,
+            'aiMarkdown' => $this->aiMarkdown,
+            'aiMarkdownStatus' => $this->aiMarkdownStatus,
+            'aiMarkdownError' => $this->aiMarkdownError,
+        ];
+    }
+}

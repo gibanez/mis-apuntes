@@ -54,7 +54,7 @@ final class JwtAuthMiddleware implements MiddlewareInterface
             return $this->unauthorized('Invalid or expired token.');
         }
 
-        return $handler->handle($request->withAttribute('adminId', $subject));
+        return $handler->handle($request->withAttribute('userId', $subject));
     }
 
     private function unauthorized(string $message): ResponseInterface
