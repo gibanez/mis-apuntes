@@ -4,14 +4,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAiStore } from '../stores/ai'
 import { useCareerStore } from '../stores/careers'
+import { mediaUrl } from '../api/http'
+import MarkdownEditor from '../components/MarkdownEditor.vue'
 import MarkdownView from '../components/MarkdownView.vue'
 import SubjectAiPanel from '../components/SubjectAiPanel.vue'
 import SubjectFileUploader from '../components/SubjectFileUploader.vue'
 import { markdownLabel, markdownTagType } from '../utils/fileStatus'
 
 const props = defineProps({
-  subjectId: { type: String, required: true },
-  sectionId: { type: String, default: '' },
+  subjectSlug: { type: String, required: true },
+  sectionSlug: { type: String, default: '' },
 })
 
 const route = useRoute()
@@ -38,15 +40,22 @@ const activeMarkdownFile = ref(null)
 const originalDialogVisible = ref(false)
 const activeOriginalFile = ref(null)
 
-const isDetail = computed(() => Boolean(props.sectionId))
+const isDetail = computed(() => Boolean(props.sectionSlug))
 const subject = computed(
-  () => store.subjects.find((item) => item.id === props.subjectId) || null,
+  () =>
+    store.subjects.find(
+      (item) => item.slug === props.subjectSlug || item.id === props.subjectSlug,
+    ) || null,
 )
+const subjectId = computed(() => subject.value?.id || props.subjectSlug)
 const section = computed(() =>
-  props.sectionId
-    ? store.sections.find((item) => item.id === props.sectionId) || null
+  props.sectionSlug
+    ? store.sections.find(
+        (item) => item.slug === props.sectionSlug || item.id === props.sectionSlug,
+      ) || null
     : null,
 )
+const sectionId = computed(() => section.value?.id || props.sectionSlug)
 const notes = computed(() => section.value?.notes || [])
 const selectedFiles = computed(() =>
   (section.value?.fileIds || [])
@@ -112,9 +121,23 @@ function sectionPayload(
   }
 }
 
-function isPreviewable(file) {
-  const mime = String(file?.mimeType || '').toLowerCase()
-  return mime.startsWith('image/') || mime === 'application/pdf'
+function openNoteFromQuery() {
+  const noteId = route.query.note
+  if (!noteId || !section.value) return
+
+  const index = notes.value.findIndex((note) => note.id === noteId)
+  if (index === -1) return
+
+  activeTab.value = 'notes'
+  openNote(index)
+}
+
+function applyQueryView() {
+  const tab = String(route.query.tab || '')
+  if (['files', 'notes', 'ai'].includes(tab)) {
+    activeTab.value = tab
+  }
+  openNoteFromQuery()
 }
 
 function formatSize(bytes) {
@@ -188,7 +211,7 @@ async function shareOriginal() {
   const file = activeOriginalFile.value
   if (!file?.url) return
 
-  const url = new URL(file.url, window.location.href).href
+  const url = new URL(mediaUrl(file.url), window.location.href).href
   const title = file.originalName || 'Archivo'
 
   if (navigator.share) {
@@ -220,12 +243,14 @@ async function load() {
   loading.value = true
   try {
     if (!store.subjects.length) await store.loadOverview()
-    await Promise.all([store.fetchFiles(props.subjectId), store.fetchSections(props.subjectId)])
+    await Promise.all([store.fetchFiles(subjectId.value), store.fetchSections(subjectId.value)])
 
     if (!isDetail.value) {
       createForm.title = ''
     } else if (section.value && route.query.edit === '1') {
       openSectionEditor()
+    } else {
+      applyQueryView()
     }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : 'No se pudo cargar la sección.')
@@ -234,16 +259,20 @@ async function load() {
   }
 }
 
-watch(() => [props.subjectId, props.sectionId], load, { immediate: true })
+watch(() => [props.subjectSlug, props.sectionSlug], load, { immediate: true })
+watch(() => [route.query.note, route.query.tab], applyQueryView)
 
 function backToSubject() {
-  router.push({ name: 'subject-detail', params: { id: props.subjectId } })
+  router.push({
+    name: 'subject-detail',
+    params: { subjectSlug: subject.value?.slug || props.subjectSlug },
+  })
 }
 
 async function persist(payload, successMessage) {
   saving.value = true
   try {
-    await store.updateSection(props.subjectId, props.sectionId, payload)
+    await store.updateSection(subjectId.value, sectionId.value, payload)
     ElMessage.success(successMessage)
     return true
   } catch (error) {
@@ -263,11 +292,14 @@ async function createSection() {
 
   saving.value = true
   try {
-    const created = await store.createSection(props.subjectId, { title, fileIds: [], notes: [] })
+    const created = await store.createSection(subjectId.value, { title, fileIds: [], notes: [] })
     ElMessage.success('Sección creada.')
     router.push({
       name: 'section-detail',
-      params: { subjectId: props.subjectId, sectionId: created.id },
+      params: {
+        subjectSlug: subject.value?.slug || props.subjectSlug,
+        sectionSlug: created.slug || created.id,
+      },
     })
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : 'No se pudo crear la sección.')
@@ -309,7 +341,7 @@ async function removeSection() {
   }
 
   try {
-    await store.deleteSection(props.subjectId, props.sectionId)
+    await store.deleteSection(subjectId.value, sectionId.value)
     ElMessage.success('Sección borrada.')
     backToSubject()
   } catch (error) {
@@ -417,7 +449,7 @@ async function removeNote(index) {
 
 async function onFileUploaded() {
   try {
-    await Promise.all([store.fetchFiles(props.subjectId), store.fetchSections(props.subjectId)])
+    await Promise.all([store.fetchFiles(subjectId.value), store.fetchSections(subjectId.value)])
   } catch {
     // The uploader already reported the result; refreshing the lists is best-effort.
   }
@@ -426,29 +458,39 @@ async function onFileUploaded() {
 
 <template>
   <div v-loading="loading">
-    <div class="page-toolbar">
-      <div>
-        <el-button text @click="backToSubject">← Volver a la materia</el-button>
-        <h1>{{ section?.title || (isDetail ? 'Sección' : 'Nueva sección') }}</h1>
-        <p>{{ subject?.name || 'Materia' }}</p>
-      </div>
-      <div v-if="isDetail && section" class="detail-actions">
-        <el-button size="small" @click="openSectionEditor">Editar sección</el-button>
-        <el-button size="small" type="danger" plain @click="removeSection">Borrar sección</el-button>
-      </div>
-    </div>
+    <el-card
+      v-if="isDetail && !loading && !section"
+      class="section-form-card workspace-card"
+      shadow="never"
+    >
+      <el-empty description="No se encontró la sección.">
+        <el-button type="primary" @click="backToSubject">Volver a la materia</el-button>
+      </el-empty>
+    </el-card>
 
-    <el-empty v-if="isDetail && !loading && !section" description="No se encontró la sección.">
-      <el-button type="primary" @click="backToSubject">Volver a la materia</el-button>
-    </el-empty>
+    <el-card
+      v-else-if="!loading && isDetail"
+      class="section-form-card workspace-card"
+      shadow="never"
+    >
+      <div class="page-toolbar">
+        <div>
+          <el-button text @click="backToSubject">← Volver a la materia</el-button>
+          <h1>{{ section?.title || 'Sección' }}</h1>
+          <p>{{ subject?.name || 'Materia' }}</p>
+        </div>
+        <div v-if="section" class="detail-actions">
+          <el-button size="small" @click="openSectionEditor">Editar sección</el-button>
+          <el-button size="small" type="danger" plain @click="removeSection">Borrar sección</el-button>
+        </div>
+      </div>
 
-    <el-card v-else-if="!loading && isDetail" class="section-form-card">
       <el-tabs v-model="activeTab" type="border-card" class="section-tabs">
         <el-tab-pane :label="`Archivos (${selectedFiles.length})`" name="files">
           <SubjectFileUploader
             :subjects="store.subjects"
-            :subject-id="props.subjectId"
-            :section-id="props.sectionId"
+            :subject-id="subjectId"
+            :section-id="sectionId"
             :section-title="section?.title"
             :show-file-list="false"
             @uploaded="onFileUploaded"
@@ -480,7 +522,6 @@ async function onFileUploaded() {
               </div>
               <div class="section-file-actions">
                 <el-button
-                  v-if="isPreviewable(file)"
                   text
                   type="primary"
                   size="small"
@@ -536,9 +577,9 @@ async function onFileUploaded() {
 
         <el-tab-pane label="Asistente IA" name="ai">
           <SubjectAiPanel
-            :subject-id="props.subjectId"
+            :subject-id="subjectId"
             :subject-name="subject?.name || ''"
-            :section-id="props.sectionId"
+            :section-id="sectionId"
             :section-title="section?.title || ''"
             :saving-note="saving"
             @save-note="saveAiAnswerAsNote"
@@ -547,7 +588,15 @@ async function onFileUploaded() {
       </el-tabs>
     </el-card>
 
-    <el-card v-else-if="!loading" class="section-form-card">
+    <el-card v-else-if="!loading" class="section-form-card workspace-card" shadow="never">
+      <div class="page-toolbar">
+        <div>
+          <el-button text @click="backToSubject">← Volver a la materia</el-button>
+          <h1>Nueva sección</h1>
+          <p>{{ subject?.name || 'Materia' }}</p>
+        </div>
+      </div>
+
       <el-form label-position="top" @submit.prevent="createSection">
         <el-form-item label="Título">
           <el-input
@@ -605,12 +654,11 @@ async function onFileUploaded() {
           <el-input v-model="noteDraft.title" placeholder="Ej.: Resumen" maxlength="190" />
         </el-form-item>
         <el-form-item label="Contenido">
-          <el-input
+          <MarkdownEditor
             v-model="noteDraft.content"
-            type="textarea"
             :rows="8"
             placeholder="Escribí tu nota acá…"
-            maxlength="20000"
+            :maxlength="20000"
           />
         </el-form-item>
       </el-form>
@@ -681,8 +729,9 @@ async function onFileUploaded() {
     <el-dialog
       v-model="markdownDialogVisible"
       :title="`Markdown · ${activeMarkdownFile?.originalName || 'archivo'}`"
-      width="min(760px, calc(100vw - 24px))"
-      class="markdown-dialog"
+      width="90vw"
+      top="5vh"
+      class="markdown-dialog wide-dialog"
     >
       <MarkdownView :source="activeMarkdownFile?.aiMarkdown || ''" />
       <template #footer>
@@ -702,12 +751,12 @@ async function onFileUploaded() {
       <div class="original-file-preview">
         <img
           v-if="originalKind === 'image'"
-          :src="activeOriginalFile?.url"
+          :src="mediaUrl(activeOriginalFile?.url)"
           :alt="activeOriginalFile?.originalName"
         />
         <iframe
           v-else-if="originalKind === 'pdf'"
-          :src="activeOriginalFile?.url"
+          :src="mediaUrl(activeOriginalFile?.url)"
           :title="activeOriginalFile?.originalName"
         />
         <p v-else class="empty-hint">Este tipo de archivo no se puede previsualizar.</p>
@@ -719,7 +768,7 @@ async function onFileUploaded() {
           <el-button
             tag="a"
             type="primary"
-            :href="activeOriginalFile?.url"
+            :href="mediaUrl(activeOriginalFile?.url)"
             :download="activeOriginalFile?.originalName || 'archivo'"
           >
             Descargar

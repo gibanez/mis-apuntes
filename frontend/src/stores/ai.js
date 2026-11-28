@@ -21,6 +21,7 @@ export const useAiStore = defineStore('ai', {
     async ask(subjectId, question, sectionId = null, title = '') {
       this.loading = true
       this.clearError()
+      this.messages.push({ role: 'user', content: question })
 
       try {
         const { data } = await http.post('/api/ai/chat', {
@@ -29,7 +30,6 @@ export const useAiStore = defineStore('ai', {
           question,
         })
 
-        this.messages.push({ role: 'user', content: question })
         this.messages.push({
           role: 'assistant',
           content: data.reply || '',

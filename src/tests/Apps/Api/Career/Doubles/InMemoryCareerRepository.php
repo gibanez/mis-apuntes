@@ -17,6 +17,61 @@ final class InMemoryCareerRepository implements CareerRepositoryInterface
         return isset($this->careers[$id]) ? clone $this->careers[$id] : null;
     }
 
+    public function findByIdOrSlug(string $idOrSlug): ?Career
+    {
+        $found = $this->findById($idOrSlug);
+        if ($found !== null) {
+            return $found;
+        }
+
+        foreach ($this->careers as $career) {
+            if ($career->slug() === $idOrSlug) {
+                return clone $career;
+            }
+        }
+
+        return null;
+    }
+
+    public function findByIdForUser(string $id, string $userId): ?Career
+    {
+        $career = $this->findById($id);
+
+        return $career !== null && $career->belongsToUser($userId) ? $career : null;
+    }
+
+    public function findByIdOrSlugForUser(string $idOrSlug, string $userId): ?Career
+    {
+        $career = $this->findByIdOrSlug($idOrSlug);
+
+        return $career !== null && $career->belongsToUser($userId) ? $career : null;
+    }
+
+    public function existsBySlug(string $slug, ?string $excludeId = null): bool
+    {
+        foreach ($this->careers as $career) {
+            if ($career->slug() === $slug && $career->id() !== $excludeId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function existsBySlugForUser(string $slug, string $userId, ?string $excludeId = null): bool
+    {
+        foreach ($this->careers as $career) {
+            if ($career->slug() === $slug
+                && $career->belongsToUser($userId)
+                && $career->id() !== $excludeId
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @return Career[]
      */
@@ -25,6 +80,19 @@ final class InMemoryCareerRepository implements CareerRepositoryInterface
         return array_map(function (Career $career): Career {
             return clone $career;
         }, array_values($this->careers));
+    }
+
+    /**
+     * @return Career[]
+     */
+    public function findAllForUser(string $userId): array
+    {
+        return array_values(array_filter(
+            $this->findAll(),
+            function (Career $career) use ($userId): bool {
+                return $career->belongsToUser($userId);
+            }
+        ));
     }
 
     public function save(Career $career): void

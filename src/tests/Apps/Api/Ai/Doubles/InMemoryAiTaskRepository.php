@@ -12,6 +12,14 @@ final class InMemoryAiTaskRepository implements AiTaskRepositoryInterface
     /** @var array<string, AiTask> */
     private $tasks = [];
 
+    /** @var callable|null */
+    private $ownerForFile;
+
+    public function __construct(?callable $ownerForFile = null)
+    {
+        $this->ownerForFile = $ownerForFile;
+    }
+
     public function save(AiTask $task): void
     {
         $this->tasks[$task->id()] = clone $task;
@@ -38,12 +46,12 @@ final class InMemoryAiTaskRepository implements AiTaskRepositoryInterface
     /**
      * @return AiTask[]
      */
-    public function findPending(int $limit): array
+    public function findPending(int $limit, ?string $userId = null): array
     {
         $result = [];
 
         foreach ($this->tasks as $task) {
-            if ($task->status() === AiTask::STATUS_PENDING) {
+            if ($task->status() === AiTask::STATUS_PENDING && $this->belongsToUser($task, $userId)) {
                 $result[] = clone $task;
             }
         }
@@ -54,11 +62,17 @@ final class InMemoryAiTaskRepository implements AiTaskRepositoryInterface
     /**
      * @return AiTask[]
      */
-    public function findRecent(int $limit): array
+    public function findRecent(int $limit, ?string $userId = null): array
     {
-        return array_slice(array_map(function (AiTask $task): AiTask {
-            return clone $task;
-        }, array_values($this->tasks)), 0, max(1, $limit));
+        $result = [];
+
+        foreach ($this->tasks as $task) {
+            if ($this->belongsToUser($task, $userId)) {
+                $result[] = clone $task;
+            }
+        }
+
+        return array_slice($result, 0, max(1, $limit));
     }
 
     public function findLatestBySubjectFile(string $subjectFileId): ?AiTask
@@ -72,5 +86,14 @@ final class InMemoryAiTaskRepository implements AiTaskRepositoryInterface
         }
 
         return $result;
+    }
+
+    private function belongsToUser(AiTask $task, ?string $userId): bool
+    {
+        if ($userId === null || $this->ownerForFile === null) {
+            return true;
+        }
+
+        return call_user_func($this->ownerForFile, $task->subjectFileId()) === $userId;
     }
 }

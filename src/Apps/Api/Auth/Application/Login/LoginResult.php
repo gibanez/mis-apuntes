@@ -9,11 +9,11 @@ final class LoginResult
     /** @var string */
     public $token;
 
-    /** @var array<string, string> */
+    /** @var array<string, string|null> */
     public $user;
 
     /**
-     * @param array<string, string> $user
+     * @param array<string, string|null> $user
      */
     public function __construct(string $token, array $user)
     {

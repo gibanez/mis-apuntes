@@ -43,28 +43,6 @@ body,
   color: var(--app-muted);
 }
 
-.dashboard-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-}
-
-.stat-card {
-  border-radius: 14px;
-}
-
-.stat-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--app-accent);
-  line-height: 1.2;
-}
-
-.stat-label {
-  color: var(--app-muted);
-  font-size: 14px;
-}
-
 .login-page {
   min-height: 100%;
   display: grid;
@@ -134,10 +112,6 @@ body,
   padding: 24px;
 }
 
-.logout-icon {
-  display: none;
-}
-
 .breadcrumb-bar {
   margin-bottom: 16px;
 }
@@ -195,12 +169,16 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-left: 3px solid var(--app-accent);
-  background: var(--app-accent-soft);
+  border-left: 3px solid var(--subject-color, var(--app-accent));
+  background: var(--app-fill);
   border-radius: 6px;
   padding: 6px 8px;
   margin-bottom: 6px;
   font-size: 13px;
+}
+
+.schedule-block.subject-color-accent::before {
+  display: none;
 }
 
 .schedule-block span {
@@ -240,11 +218,39 @@ body,
   font-size: 13px;
 }
 
-.teacher-phone {
+.teacher-phone,
+.teacher-email {
+  display: block;
   color: var(--app-accent);
   text-decoration: none;
   font-size: 13px;
+}
+
+.teacher-phone {
   white-space: nowrap;
+}
+
+.teacher-email {
+  overflow-wrap: anywhere;
+}
+
+.teacher-contacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .teacher-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .teacher-contacts {
+    align-items: flex-start;
+  }
 }
 
 /* Subjects are always cards; clicking one opens the subject detail page. */
@@ -252,6 +258,131 @@ body,
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 12px;
+}
+
+/* Free hex colour per subject, applied through the --subject-color CSS var. */
+.subject-color-accent {
+  position: relative;
+  overflow: hidden;
+}
+
+.subject-color-accent::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--subject-color, var(--app-accent));
+}
+
+.subject-color-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--subject-color, var(--app-accent));
+  box-shadow: 0 0 0 2px var(--app-surface);
+}
+
+.subject-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subject-title-line h3 {
+  margin-bottom: 4px;
+}
+
+/* Dashboard: reminders due in the next five business days. */
+.events-card {
+  margin-bottom: 20px;
+}
+
+.event-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.event-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+.event-item:hover,
+.event-item:focus-visible {
+  outline: none;
+  border-color: var(--subject-color, var(--app-accent));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  transform: translateY(-2px);
+}
+
+.event-date {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--app-fill);
+  text-align: center;
+}
+
+.event-date strong {
+  color: var(--subject-color, var(--app-accent));
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.event-date span {
+  color: var(--app-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.event-date small {
+  color: var(--app-muted);
+  font-size: 10px;
+}
+
+.event-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-title-line strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.event-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.event-grade {
+  color: var(--el-color-success);
+  font-weight: 600;
 }
 
 .career-cards {
@@ -764,6 +895,21 @@ body,
   margin-bottom: 24px;
 }
 
+/* Shared surface for the subject detail and the section detail. */
+.workspace-card {
+  border-radius: 14px;
+}
+
+.workspace-card .el-card__body {
+  padding: 20px;
+}
+
+@media (max-width: 600px) {
+  .workspace-card .el-card__body {
+    padding: 12px;
+  }
+}
+
 .detail-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -941,6 +1087,7 @@ body,
 .wide-dialog .el-dialog__body {
   flex: 1;
   min-height: 0;
+  max-height: none;
   overflow-y: auto;
   padding-top: 12px;
   padding-bottom: 12px;
@@ -950,7 +1097,10 @@ body,
   width: 100%;
   max-width: none;
   box-sizing: border-box;
-  padding: 8px 4px;
+}
+
+.section-form-card .page-toolbar {
+  margin-bottom: 12px;
 }
 
 .section-form-actions {
@@ -965,7 +1115,7 @@ body,
 }
 
 .detail-tabs .el-tabs__content {
-  padding-top: 12px;
+  padding: 14px;
 }
 
 .notes-reader {
@@ -1098,14 +1248,8 @@ body,
     gap: 6px;
   }
 
-  .app-user .site-link,
-  .app-user .user-name,
-  .logout-label {
+  .app-user .user-name {
     display: none;
-  }
-
-  .logout-icon {
-    display: inline-flex;
   }
 
   .app-content {
@@ -1179,6 +1323,35 @@ body,
   .section-form-actions .el-button {
     width: 100%;
     margin-left: 0;
+  }
+
+  .event-list {
+    grid-template-columns: 1fr;
+  }
+
+  .event-item {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .event-date {
+    justify-content: flex-start;
+  }
+
+  .event-date strong {
+    font-size: 18px;
+  }
+
+  .event-meta {
+    gap: 4px 8px;
+  }
+
+  .color-field {
+    flex-wrap: wrap;
+  }
+
+  .color-field .el-input {
+    flex-basis: calc(100% - 48px);
   }
 
 }
@@ -1261,6 +1434,10 @@ body,
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.workspace-title-row.subject-color-accent {
+  padding-left: 12px;
 }
 
 .workspace-title-line {
@@ -1522,4 +1699,227 @@ body,
   .workspace-section-toolbar {
     align-items: flex-start;
   }
+}
+
+/* Subject reminders: dated events plus the grade obtained in each one. */
+.reminder-grades {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--el-color-success);
+  border-radius: 10px;
+  background: var(--app-surface);
+}
+
+.reminder-grades > strong {
+  font-size: 13px;
+}
+
+.reminder-grade-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reminder-grade {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--app-fill);
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.reminder-grade b {
+  color: var(--el-color-success);
+}
+
+.reminder-list {
+  display: grid;
+  gap: 10px;
+}
+
+.reminder-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reminder-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reminder-card-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reminder-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reminder-date {
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.reminder-grade-tag {
+  margin-left: auto;
+}
+
+.reminder-description {
+  margin: 10px 0 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reminder-dialog-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .reminder-dialog-dates {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .reminder-card-title strong {
+    white-space: normal;
+  }
+
+  .reminder-grade-tag {
+    margin-left: 0;
+  }
+}
+
+/* Subject grades: a free-form result, a date, a description and images. */
+.grade-list {
+  display: grid;
+  gap: 12px;
+}
+
+.grade-card {
+  border-radius: 10px;
+}
+
+.grade-card .el-card__header {
+  padding: 10px 14px;
+}
+
+.grade-card .el-card__body {
+  padding: 14px;
+}
+
+.grade-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.grade-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.grade-description {
+  margin: 0 0 10px;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.grade-image-thumbnails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.grade-image-thumbnails a {
+  display: block;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-fill);
+}
+
+.grade-image-thumbnails img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.grade-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.grade-image-item {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.grade-image-item .el-checkbox {
+  align-items: flex-start;
+  height: auto;
+  margin: 0 0 6px;
+}
+
+.grade-image-item .el-checkbox__label {
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.grade-image-item img {
+  display: block;
+  width: 100%;
+  max-height: 120px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.grade-image-new-label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.grade-file-input {
+  display: none;
+}
+
+.grade-dialog .el-dialog__body {
+  max-height: min(65vh, 620px);
+  overflow-y: auto;
 }

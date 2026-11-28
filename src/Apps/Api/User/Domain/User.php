@@ -35,6 +35,9 @@ final class User
     /** @var string|null */
     private $googleId;
 
+    /** @var string|null Preferred year group id; null means no menu filter. */
+    private $defaultYearGroupId;
+
     private function __construct(
         string $id,
         string $name,
@@ -42,7 +45,8 @@ final class User
         ?string $passwordHash,
         string $status,
         string $provider,
-        ?string $googleId
+        ?string $googleId,
+        ?string $defaultYearGroupId = null
     ) {
         $this->id = $id;
         $this->name = $name;
@@ -51,6 +55,7 @@ final class User
         $this->status = $status;
         $this->provider = $provider;
         $this->googleId = $googleId;
+        $this->defaultYearGroupId = $defaultYearGroupId;
     }
 
     public static function create(string $name, string $email, string $password): self
@@ -73,9 +78,19 @@ final class User
         ?string $passwordHash,
         string $status,
         string $provider,
-        ?string $googleId
+        ?string $googleId,
+        ?string $defaultYearGroupId = null
     ): self {
-        return new self($id, $name, $email, $passwordHash, $status, $provider, $googleId);
+        return new self(
+            $id,
+            $name,
+            $email,
+            $passwordHash,
+            $status,
+            $provider,
+            $googleId,
+            $defaultYearGroupId
+        );
     }
 
     public function id(): string
@@ -111,6 +126,30 @@ final class User
     public function googleId(): ?string
     {
         return $this->googleId;
+    }
+
+    public function defaultYearGroupId(): ?string
+    {
+        return $this->defaultYearGroupId;
+    }
+
+    public function setDefaultYearGroup(?string $groupId): void
+    {
+        $this->defaultYearGroupId = $groupId;
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'email' => $this->email,
+            'provider' => $this->provider,
+            'defaultYearGroupId' => $this->defaultYearGroupId,
+        ];
     }
 
     public function isActive(): bool

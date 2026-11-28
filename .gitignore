@@ -24,9 +24,9 @@
 # Builds de frontend (si se agregan apps con build)
 /public/_astro/
 
-# Archivos subidos desde el panel (se guardan en public/media)
-/public/media/subjects/*
-!/public/media/subjects/.gitkeep
+# Archivos subidos desde el panel (privados, se guardan fuera de public/)
+/storage/media/subjects/*
+!/storage/media/subjects/.gitkeep
 
 # Herramientas
 .phpunit.result.cache

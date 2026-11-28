@@ -12,9 +12,24 @@ final class InMemorySubjectFileRepository implements SubjectFileRepositoryInterf
     /** @var array<string, SubjectFile> */
     private $files = [];
 
+    /** @var callable|null */
+    private $ownerForSubject;
+
+    public function __construct(?callable $ownerForSubject = null)
+    {
+        $this->ownerForSubject = $ownerForSubject;
+    }
+
     public function findById(string $id): ?SubjectFile
     {
         return isset($this->files[$id]) ? clone $this->files[$id] : null;
+    }
+
+    public function findByIdForUser(string $id, string $userId): ?SubjectFile
+    {
+        $file = $this->findById($id);
+
+        return $file !== null && $this->belongsToUser($file, $userId) ? $file : null;
     }
 
     /**
@@ -43,6 +58,19 @@ final class InMemorySubjectFileRepository implements SubjectFileRepositoryInterf
         }, array_values($this->files));
     }
 
+    /**
+     * @return SubjectFile[]
+     */
+    public function findAllForUser(string $userId): array
+    {
+        return array_values(array_filter(
+            $this->findAll(),
+            function (SubjectFile $file) use ($userId): bool {
+                return $this->belongsToUser($file, $userId);
+            }
+        ));
+    }
+
     public function save(SubjectFile $file): void
     {
         $this->files[$file->id()] = clone $file;
@@ -51,5 +79,14 @@ final class InMemorySubjectFileRepository implements SubjectFileRepositoryInterf
     public function delete(string $id): void
     {
         unset($this->files[$id]);
+    }
+
+    private function belongsToUser(SubjectFile $file, string $userId): bool
+    {
+        if ($this->ownerForSubject === null) {
+            return true;
+        }
+
+        return call_user_func($this->ownerForSubject, $file->subjectId()) === $userId;
     }
 }

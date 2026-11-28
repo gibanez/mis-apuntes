@@ -2,6 +2,18 @@ import axios from 'axios'
 
 export const TOKEN_KEY = 'cms_token'
 
+// <img>/<iframe>/<a> cannot send the Authorization header. Only API media
+// routes accept the token in the query string (opt-in in the middleware).
+export function mediaUrl(url) {
+  if (!url || typeof url !== 'string') return ''
+  if (!url.startsWith('/api/')) return url
+
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (!token || url.includes('token=')) return url
+
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+}
+
 const http = axios.create({
   baseURL: '/',
   headers: { 'Content-Type': 'application/json' },

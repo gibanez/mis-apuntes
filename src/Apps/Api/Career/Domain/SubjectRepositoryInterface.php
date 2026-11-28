@@ -8,6 +8,12 @@ interface SubjectRepositoryInterface
 {
     public function findById(string $id): ?Subject;
 
+    public function findByIdOrSlug(string $idOrSlug): ?Subject;
+
+    public function existsBySlug(string $slug, ?string $excludeId = null): bool;
+
+    public function existsBySlugForCareer(string $slug, string $careerId, ?string $excludeId = null): bool;
+
     /**
      * @return Subject[]
      */

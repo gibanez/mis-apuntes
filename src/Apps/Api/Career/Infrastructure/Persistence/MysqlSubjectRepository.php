@@ -27,6 +27,43 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function findByIdOrSlug(string $idOrSlug): ?Subject
+    {
+        return $this->findById($idOrSlug) ?? $this->findBySlug($idOrSlug);
+    }
+
+    public function existsBySlug(string $slug, ?string $excludeId = null): bool
+    {
+        $sql = 'SELECT COUNT(*) FROM subjects WHERE slug = :slug';
+        $params = ['slug' => $slug];
+
+        if ($excludeId !== null) {
+            $sql .= ' AND id <> :exclude_id';
+            $params['exclude_id'] = $excludeId;
+        }
+
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+
+        return (int) $statement->fetchColumn() > 0;
+    }
+
+    public function existsBySlugForCareer(string $slug, string $careerId, ?string $excludeId = null): bool
+    {
+        $sql = 'SELECT COUNT(*) FROM subjects WHERE slug = :slug AND career_id = :career_id';
+        $params = ['slug' => $slug, 'career_id' => $careerId];
+
+        if ($excludeId !== null) {
+            $sql .= ' AND id <> :exclude_id';
+            $params['exclude_id'] = $excludeId;
+        }
+
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+
+        return (int) $statement->fetchColumn() > 0;
+    }
+
     /**
      * @return Subject[]
      */
@@ -46,12 +83,14 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
     {
         $statement = $this->pdo->prepare(
             'INSERT INTO subjects
-                (id, career_id, name, description, semester, credits, workload_hours, status,
-                 teacher_name, teacher_phone, kind)
+                (id, slug, career_id, year_group_id, name, description, semester, credits, workload_hours, status,
+                 teacher_name, teacher_phone, teacher_email, kind, color, icon, image_path)
              VALUES
-                (:id, :career_id, :name, :description, :semester, :credits, :workload_hours, :status,
-                 :teacher_name, :teacher_phone, :kind)
+                (:id, :slug, :career_id, :year_group_id, :name, :description, :semester, :credits, :workload_hours, :status,
+                 :teacher_name, :teacher_phone, :teacher_email, :kind, :color, :icon, :image_path)
              ON DUPLICATE KEY UPDATE
+                slug = VALUES(slug),
+                year_group_id = VALUES(year_group_id),
                 name = VALUES(name),
                 description = VALUES(description),
                 semester = VALUES(semester),
@@ -60,12 +99,18 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
                 status = VALUES(status),
                 teacher_name = VALUES(teacher_name),
                 teacher_phone = VALUES(teacher_phone),
-                kind = VALUES(kind)'
+                teacher_email = VALUES(teacher_email),
+                kind = VALUES(kind),
+                color = VALUES(color),
+                icon = VALUES(icon),
+                image_path = VALUES(image_path)'
         );
 
         $statement->execute([
             'id' => $subject->id(),
+            'slug' => $subject->slug(),
             'career_id' => $subject->careerId(),
+            'year_group_id' => $subject->yearGroupId(),
             'name' => $subject->name(),
             'description' => $subject->description(),
             'semester' => $subject->semester(),
@@ -74,7 +119,11 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
             'status' => $subject->status(),
             'teacher_name' => $subject->teacherName(),
             'teacher_phone' => $subject->teacherPhone(),
+            'teacher_email' => $subject->teacherEmail(),
             'kind' => $subject->kind(),
+            'color' => $subject->color(),
+            'icon' => $subject->icon(),
+            'image_path' => $subject->imagePath(),
         ]);
 
         $this->replaceSchedules($subject);
@@ -105,6 +154,15 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
                 'end_time' => $schedule->endTime(),
             ]);
         }
+    }
+
+    private function findBySlug(string $slug): ?Subject
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM subjects WHERE slug = :slug LIMIT 1');
+        $statement->execute(['slug' => $slug]);
+        $row = $statement->fetch();
+
+        return $row === false ? null : $this->hydrate($row);
     }
 
     /**
@@ -139,7 +197,17 @@ final class MysqlSubjectRepository implements SubjectRepositoryInterface
             $row['teacher_name'] === null ? null : (string) $row['teacher_name'],
             $row['teacher_phone'] === null ? null : (string) $row['teacher_phone'],
             $scheduleRows,
-            isset($row['kind']) ? (string) $row['kind'] : Subject::KIND_REGULAR
+            isset($row['kind']) ? (string) $row['kind'] : Subject::KIND_REGULAR,
+            isset($row['color']) ? (string) $row['color'] : Subject::DEFAULT_COLOR,
+            isset($row['slug']) ? (string) $row['slug'] : null,
+            isset($row['year_group_id']) && $row['year_group_id'] !== null
+                ? (string) $row['year_group_id']
+                : null,
+            isset($row['teacher_email']) && $row['teacher_email'] !== null
+                ? (string) $row['teacher_email']
+                : null,
+            isset($row['icon']) && $row['icon'] !== null ? (string) $row['icon'] : null,
+            isset($row['image_path']) && $row['image_path'] !== null ? (string) $row['image_path'] : null
         );
     }
 }

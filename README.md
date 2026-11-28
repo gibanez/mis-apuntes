@@ -19,7 +19,7 @@ OpenCode **no lee `CLAUDE.md`**: lee **`AGENTS.md`**. Por eso las convenciones g
 | `public/` | Entry point de Slim, sitio, SPA del panel compilada, assets y archivos subidos. | No. |
 | `frontend/` | Fuente de la SPA del panel (Vue 3 + Element Plus). Compila a `public/`. | **Sí**. |
 | `src/Apps/` | API (`Auth`, `User`, `Page`, `Inquiry`, `Career`, `Ai`) y sitio. | No. |
-| `database/migrations/` | BD, tabla `users` (lista para Google), páginas, contactos, carreras, materias, archivos de materias, secciones, notas y cola de tareas IA. | No. |
+| `database/migrations/` | BD, tabla `users` (lista para Google), páginas, contactos, carreras con años de cursada, materias (con icono e imagen de portada), archivos de materias, secciones, notas, recordatorios, calificaciones con imágenes y cola de tareas IA. | No. |
 
 ### Regla de oro
 
@@ -49,8 +49,10 @@ npm install-scripts approve esbuild   # necesario con npm 12 (bloquea el postins
 npm run build                          # genera ../public/index.html + ../public/assets/
 cd ..
 
-php -S localhost:9980 -t public
+php -S localhost:9980 -t public dev-router.php
 ```
+
+El `dev-router.php` es sólo para desarrollo: agrega `Cache-Control: no-store` a HTML, JS y CSS para que cada `npm run build` se vea sin Ctrl+F5, y mantiene el fallback de la SPA y el pass-through de `/api` y `/site`. Apache/producción no lo usa: ahí manda `public/.htaccess`.
 
 La SPA ya está compilada en la raíz de `public/` (`index.html` + `assets/`). Recompilala con `npm run build` cada vez que cambies `frontend/src/`. El sitio público sigue en `/site`; no edites `public/index.html` a mano porque el build lo pisa.
 
@@ -65,10 +67,13 @@ Luego abrí:
 | `http://localhost:9980/` | SPA: login o registro → **Mis materias** (vista principal) |
 | `http://localhost:9980/login` | Login (`admin@example.com` / `admin1234`) |
 | `http://localhost:9980/register` | Registro de usuarios |
-| `http://localhost:9980/subjects` | Mis materias: cards con nombre y docente; al tocar una abre el detalle |
-| `http://localhost:9980/subjects/{id}` | Detalle de la materia: secciones y archivos (la navegación está en el sidebar de Materias) |
-| `http://localhost:9980/dashboard` | Resumen, calendario semanal y carga de archivos por clic o arrastre |
-| `http://localhost:9980/careers` | ABM de carreras (secundario) |
+| `http://localhost:9980/subjects` | Mis materias: cards con icono/imagen, nombre y docente; al tocar una abre el detalle |
+| `http://localhost:9980/subjects/{slug}` | Detalle de la materia: avatar, secciones, archivos, recordatorios y calificaciones (la navegación está en el sidebar de Materias) |
+| `http://localhost:9980/dashboard` | Próximos eventos, calendario semanal, carga de archivos y materias recientes (sin saludo ni cards de resumen) |
+| `http://localhost:9980/careers` | ABM de carreras (secundario); en el detalle se cargan los años de cursada |
+| `http://localhost:9980/config` | Configuración: pantalla con una card por ítem (Años de cursada y Carreras) y link a cada ABM |
+| `http://localhost:9980/config/years` | ABM de años: tabla en escritorio y cards en móvil, con alta, edición y borrado |
+| `http://localhost:9980/profile` | Preferencia de agrupamiento: elegir el año que filtra el menú de materias |
 | `http://localhost:9980/site` | Sitio público: home (contenido desde el panel) |
 | `http://localhost:9980/site/about` | About us |
 | `http://localhost:9980/site/contact` | Contacto (guarda en `inquiries`) |
@@ -81,6 +86,8 @@ Luego abrí:
 | `GET` | `/api/ping` | público |
 | `POST` | `/api/auth/login` | público |
 | `POST` | `/api/auth/register` | público (devuelve JWT) |
+| `GET` | `/api/me` | JWT (perfil + año por defecto) |
+| `PUT` | `/api/me` | JWT (guarda el año por defecto) |
 | `GET` | `/api/public/pages/{slug}` | público |
 | `GET` | `/api/pages` | JWT |
 | `GET` | `/api/pages/{id}` | JWT |
@@ -99,6 +106,12 @@ Luego abrí:
 | `GET` | `/api/careers/{careerId}/subjects/{subjectId}` | JWT |
 | `PUT` | `/api/careers/{careerId}/subjects/{subjectId}` | JWT |
 | `DELETE` | `/api/careers/{careerId}/subjects/{subjectId}` | JWT |
+| `POST` | `/api/subjects/{subjectId}/image` | JWT (multipart, campo `image`, reemplaza la portada) |
+| `DELETE` | `/api/subjects/{subjectId}/image` | JWT (quita la portada) |
+| `GET` | `/api/careers/{careerId}/year-groups` | JWT |
+| `POST` | `/api/careers/{careerId}/year-groups` | JWT |
+| `PUT` | `/api/careers/{careerId}/year-groups/{groupId}` | JWT |
+| `DELETE` | `/api/careers/{careerId}/year-groups/{groupId}` | JWT |
 | `GET` | `/api/subjects/files` | JWT (todos los archivos) |
 | `GET` | `/api/subjects/{subjectId}/files` | JWT |
 | `POST` | `/api/subjects/{subjectId}/files` | JWT (multipart, campo `file`) |
@@ -112,16 +125,29 @@ Luego abrí:
 | `POST` | `/api/subjects/{subjectId}/sections` | JWT |
 | `PUT` | `/api/subjects/{subjectId}/sections/{sectionId}` | JWT |
 | `DELETE` | `/api/subjects/{subjectId}/sections/{sectionId}` | JWT |
+| `GET` | `/api/subjects/{subjectId}/reminders` | JWT |
+| `POST` | `/api/subjects/{subjectId}/reminders` | JWT |
+| `PUT` | `/api/subjects/{subjectId}/reminders/{reminderId}` | JWT |
+| `DELETE` | `/api/subjects/{subjectId}/reminders/{reminderId}` | JWT |
+| `GET` | `/api/subjects/{subjectId}/grades` | JWT |
+| `POST` | `/api/subjects/{subjectId}/grades` | JWT |
+| `PUT` | `/api/subjects/{subjectId}/grades/{gradeId}` | JWT |
+| `DELETE` | `/api/subjects/{subjectId}/grades/{gradeId}` | JWT |
 | `POST` | `/api/ai/chat` | JWT (proxy hacia Ollama / Open WebUI) |
 
-Cada materia acepta **varios horarios semanales**, el tipo de materia y los datos del docente en el mismo payload:
+En las rutas de carreras, materias, secciones y años de cursada, el parámetro de la URL acepta **slug o UUID**: `/api/careers/educacion-especial` y `/api/careers/{uuid}` son equivalentes, lo mismo que `/api/subjects/{slug|uuid}/...` y `/api/careers/{slug|uuid}/year-groups/{slug|uuid}`. La SPA navega con slugs (`/subjects/{slug}`, `/subjects/{slug}/sections/{sectionSlug}`, `/careers/{slug}`), pero la API siempre devuelve el `id` junto con el `slug`. Los slugs se generan desde el nombre con transliteración (sin acentos; `Año 1` → `ano-1`), se mantienen estables al renombrar y reciben un sufijo `-2`, `-3`, … si hay colisión.
+
+Cada materia acepta **varios horarios semanales**, el tipo de materia y los datos del docente (nombre, teléfono y un email) en el mismo payload:
 
 ```json
 {
   "name": "Matemática I",
+  "yearGroupId": "<uuid|slug del año, opcional>",
+  "icon": "Reading",
   "kind": "promotional",
   "teacherName": "Prof. Ana López",
   "teacherPhone": "+54 11 1234-5678",
+  "teacherEmail": "ana.lopez@example.com",
   "schedules": [
     { "weekday": "monday", "startTime": "07:30", "endTime": "08:10" },
     { "weekday": "friday", "startTime": "13:00", "endTime": "13:20" }
@@ -129,11 +155,17 @@ Cada materia acepta **varios horarios semanales**, el tipo de materia y los dato
 }
 ```
 
+Los datos del docente son opcionales: el teléfono se normaliza con `Phone::fromInput()` y el email con `Email::fromInput()` (se guarda en minúsculas; un formato inválido responde `422`). En el formulario aparecen agrupados en la sección **Profesor/a**, con teléfono y email lado a lado en escritorio y apilados en móvil.
+
 En el formulario los días son fijos (**lunes a viernes**) y las franjas también: `07:30–08:10`, `08:10–08:50`, `08:50–09:30`, `09:40–10:20`, `10:20–11:00`, `11:00–11:40`, `11:40–12:20`, `12:20–13:00` y `13:00–13:20`. Se marcan las celdas en que se dicta la materia: en escritorio es una matriz y en móvil una tarjeta por día. `weekday` y las horas siguen viajando como `HH:MM`; cada bloque necesita los tres campos y `endTime` debe ser mayor que `startTime` (si no, `422`). La API admite rangos arbitrarios por compatibilidad, pero la SPA sólo genera esos bloques. Al editar, la lista de `schedules` reemplaza a la anterior; mandarla vacía deja la materia sin horario. En el detalle de la carrera la SPA muestra la grilla de lunes a viernes, las tarjetas de materias, los Profesores/as y los archivos de esa materia.
 
 **Semestre, Créditos y Carga horaria ya no se cargan ni se muestran.** El formulario no los envía, así que al crear o editar una materia quedan en `null` en la base (columnas antiguas nullable, sin migración nueva) y las vistas dejaron de mostrarlos.
 
 `kind` es un campo nuevo e independiente de `status` (activa/inactiva): acepta `promotional` o `regular`, y el valor por defecto —también el que queda si se omite o no se reconoce— es `regular`. Viaja igual en el alta y en la edición, se guarda en la columna `subjects.kind` (migración `20261124120015_add_subject_kind`, con las filas existentes en `regular`) y se devuelve en `toArray()`. En `SubjectFormDialog.vue` se elige con un `el-radio-group` de `el-radio-button` (“Promocional” / “Regular”) a todo el ancho, y en `/subjects/{id}` se muestra como un tag junto al título.
+
+Cada carrera puede definir **años de cursada** (“Año 1”, “Año 2”, …) que agrupan materias por encima de ella. El ABM vive en el detalle de carrera y usa `/api/careers/{careerId}/year-groups`; `GET /api/careers/{careerId}` también devuelve `yearGroups: [...]`. Además, **Configuración** (`/config`) es una pantalla con una card por ítem: título, descripción y un link a cada ABM. La card **Años de cursada** lleva a `/config/years`, un ABM con el mismo patrón que Carreras: tabla en escritorio, cards en móvil (carrera, año y cantidad de materias) y diálogos de alta, edición (nombre y “Mover sus materias a”) y borrado con confirmación. La card **Carreras** lleva al ABM de `/careers`. Cada materia lleva un `yearGroupId` opcional (slug o UUID, se resuelve a UUID en el controller) y se muestra con su año en la tabla y las cards del detalle de carrera. Los años son sub-entidad de la carrera: al borrar la carrera se borran, y al borrar un año sus materias quedan **sin agrupar** (FK `subjects.year_group_id` en `ON DELETE SET NULL`). Renombrar un año conserva su slug; el `PUT` acepta además `moveSubjectsTo` para mover sus materias a otro año antes de borrarlo. Los slugs son únicos por carrera y siguen la misma regla de transliteración.
+
+El usuario elige su **agrupamiento por defecto** en `/profile` y se guarda en la base con `PUT /api/me` (`{ "defaultYearGroupId": "<uuid|slug>|null" }`). `GET /api/me` devuelve `{ "user": {...}, "defaultYearGroup": {...}|null }`; el objeto se normaliza a `null` si el año ya no existe. Login y registro devuelven `user.defaultYearGroupId`, por eso el panel vuelve a consultar `/api/me` al montar. **El filtro actúa sólo sobre el menú lateral de materias**: si hay un año elegido, el submenú muestra únicamente las materias de ese año (y oculta las que no tienen año), pero Mis materias, el dashboard, las carreras y el detalle de materia siguen mostrando todo. En el menú, el título “Materias” lleva el nombre del año activo y el perfil ofrece “Quitar filtro” para volver a ver todas. Si el año elegido no existe o no tiene materias, el submenú muestra todas para no quedar vacío.
 
 Los archivos se suben con `multipart/form-data` en el campo `file`: PDF, Word, Excel, PowerPoint, TXT, Markdown, JPG, PNG, WebP, GIF y ZIP, hasta 10 MB. Se guardan en `public/media/subjects/{subjectId}/{random}.{ext}` (nombre en disco generado por el storage; el UUID es el id de la fila) y se sirven públicamente desde `/media/...`; la tabla `subject_files` lleva la asociación (FK con `ON DELETE CASCADE`). **Dentro del detalle de una materia o de una sección no se pregunta la materia**: el destino ya está dado por la URL y la subida arranca apenas se elige el archivo. En el dashboard, donde no hay materia fija, se arrastra o se elige con un clic y un diálogo pide la materia (preseleccionada si hay una sola). Cuando la subida se hace desde una sección, el front manda también el campo `sectionId` y el handler agrega el vínculo con esa sección usando la tabla existente `subject_section_files`: **no hay columnas ni migraciones nuevas**, el archivo sigue siendo el mismo y puede estar en varias secciones. La sección debe pertenecer a la materia de la URL (si no, `404`). Al crear una materia pasa lo mismo con la carrera: si hay una sola, ya viene elegida; si hay varias, se puede elegir; si no hay ninguna, el formulario pide crear una desde el menú Carreras.
 
@@ -155,19 +187,53 @@ Cada materia puede tener **secciones**: un título agrupador (“Parcial 1”, �
 }
 ```
 
-`source` es opcional: acepta `manual` (valor por defecto) o `ai`. Las notas guardadas desde el asistente llevan `ai` y se muestran marcadas como “IA” en el detalle de la sección. Los `fileIds` deben existir y pertenecer a la materia de la URL (si no, `404`). En `/subjects` el listado es sólo cards con nombre y docente; al tocar una se abre `/subjects/{id}`, que muestra el breadcrumb, el título, los detalles plegables y las pestañas **Secciones de Estudio** / **Archivos Generales**. La navegación vive en el **sidebar vertical global**: `Materias` es un submenú con todas las materias cargadas y, como último ítem fijo y resaltado, **Agregar una materia nueva** (abre el mismo formulario del botón “Nueva materia”; si no hay carreras, lleva a Carreras). Dashboard y Mis carreras quedan como ítems hermanos. El dashboard incluye el **calendario semanal** con los horarios de todas las materias (la misma grilla del detalle de carrera; en móvil se muestra como tarjetas por día). En móvil el sidebar se abre con el botón de menú del header, en un drawer, sin desbordes horizontales.
+`source` es opcional: acepta `manual` (valor por defecto) o `ai`. Las notas guardadas desde el asistente llevan `ai` y se muestran marcadas como “IA” en el detalle de la sección. Los `fileIds` deben existir y pertenecer a la materia de la URL (si no, `404`). En `/subjects` el listado es sólo cards con nombre y docente; al tocar una se abre `/subjects/{slug}`, que muestra el breadcrumb, el título, los detalles plegables y las pestañas con borde (`type="border-card"`) **Secciones de Estudio** / **Archivos Generales** / **Recordatorios (n)** / **Calificaciones** (el contador va en el cuerpo de la pestaña) dentro de un `el-card` (`subject-detail-card workspace-card`, `shadow="never"`; padding reducido a 12 px en móvil, la misma superficie compartida con el detalle de sección). La navegación vive en el **sidebar vertical global**: `Materias` es un submenú con todas las materias cargadas y, como último ítem fijo y resaltado, **Agregar una materia nueva** (abre el mismo formulario del botón “Nueva materia”; si no hay carreras, lleva a Carreras). Dashboard y **Configuración** quedan como ítems hermanos sin submenú: Mis carreras salió del menú, pero el ABM sigue en `/careers` y se abre desde la card **Carreras** de Configuración (que también tiene la de **Años de cursada**). Mi perfil cierra el menú. El dashboard incluye el **calendario semanal** con los horarios de todas las materias (la misma grilla del detalle de carrera; en móvil se muestra como tarjetas por día). En móvil el sidebar se abre con el botón de menú del header, en un drawer, sin desbordes horizontales.
 
-En **Secciones de Estudio** las secciones van en **cards compactas** (grilla adaptable, una columna en móvil): muestran el título, la cantidad de notas y archivos, un menú de tres puntos con **Editar sección** y **Borrar sección**, y un botón **Ver más** en el footer que abre el detalle de la sección (`/subjects/{subjectId}/sections/{sectionId}`). La URL vieja `/subjects/{subjectId}/sections/{sectionId}/edit` redirige al detalle y abre el modal de edición. En **Archivos Generales** queda el uploader con la materia fija y el listado con descarga, borrado, OCR y Markdown estilizado.
+En **Secciones de Estudio** las secciones van en **cards compactas** (grilla adaptable, una columna en móvil): muestran el título, la cantidad de notas y archivos, un menú de tres puntos con **Editar sección** y **Borrar sección**, y un botón **Ver más** en el footer que abre el detalle de la sección (`/subjects/{subjectSlug}/sections/{sectionSlug}`). La URL vieja `/subjects/{subjectSlug}/sections/{sectionSlug}/edit` redirige al detalle y abre el modal de edición. En **Archivos Generales** queda el uploader con la materia fija y el listado con descarga, borrado, OCR y Markdown estilizado.
 
-La creación (`/subjects/{subjectId}/sections/new`) es un formulario mínimo con el título; al guardar se navega al detalle de la sección. Ese detalle **no tiene campos de edición inline**: muestra los tabs con borde **Archivos**, **Notas** y **Asistente IA**, dentro de una card que ocupa todo el ancho disponible. El botón “Editar sección” abre un modal sólo con el título; “Borrar sección” pide confirmación.
+Cada materia también tiene **recordatorios** con fecha y calificación: son eventos fechados —un examen, una charla, un parcial o una entrega de trabajo práctico— que sirven como recordatorio antes del evento y como registro de la nota después. Los tipos son fijos: `exam`, `talk`, `partial` y `homework`. La nota (`grade`, texto libre de hasta 32 caracteres: `8,5`, `Aprobado`, etc.) se permite sólo en `exam`, `partial` y `homework`; una `talk` nunca guarda nota. Ejemplo de payload:
+
+```json
+{
+  "type": "partial",
+  "title": "Parcial 1",
+  "description": "Temas 1 a 4",
+  "dueDate": "2026-12-20",
+  "dueTime": "10:00",
+  "grade": "8,5"
+}
+```
+
+`dueDate` es obligatoria (fecha válida `YYYY-MM-DD`) y `dueTime` opcional (`HH:MM`); un tipo desconocido, una fecha inválida o una nota de más de 32 caracteres devuelven `422`, y una materia inexistente `404`. En `/subjects/{slug}` la pestaña **Recordatorios (n)** muestra las tarjetas con tipo, título, fecha y nota (más el tag “Vencido” cuando corresponde) y un resumen **Notas obtenidas** con las calificaciones cargadas. El botón **+ Nuevo recordatorio** abre el diálogo de alta y el menú de tres puntos permite **Editar recordatorio** y **Borrar recordatorio** (con confirmación). Los recordatorios son sub-entidad de `Subject` dentro del módulo `Career`, con tabla `subject_reminders` y FK `subject_id` en `ON DELETE CASCADE`: se borran junto con la materia.
+
+Además de la nota pegada a un recordatorio, cada materia permite cargar **varias calificaciones independientes** desde la pestaña **Calificaciones**. Cada una lleva una nota en texto libre (obligatoria, hasta 32 caracteres), una fecha `YYYY-MM-DD`, una descripción opcional y una selección de imágenes ya subidas a la materia. El diálogo permite **subir nuevas imágenes** (JPG, PNG, WebP o GIF, hasta 10 MB) y/u **ocultar las existentes** con checkboxes; al guardar se crean los archivos y se vinculan a la calificación. El payload es:
+
+```json
+{
+  "grade": "8,5",
+  "gradedAt": "2026-12-18",
+  "description": "Examen final",
+  "fileIds": ["<uuid de un archivo imagen de la materia>"]
+}
+```
+
+`grade` y `gradedAt` son obligatorios; una nota vacía o larga, una fecha inválida o un archivo que no es imagen devuelven `422`, y un archivo de otra materia o una calificación de otra materia devuelven `404`. Las tarjetas muestran la nota, la fecha formateada, la descripción y las miniaturas de las imágenes, con un menú de tres puntos para **Editar calificación** y **Borrar calificación** (con confirmación). Las calificaciones son sub-entidad de `Subject` en el módulo `Career`: la tabla `subject_grades` tiene FK `subject_id` en `ON DELETE CASCADE`, y `subject_grade_files` vincula imágenes con FKs en cascada a la calificación y al archivo. Las imágenes siguen viviendo en `subject_files`: borrar una calificación no borra las imágenes, sólo deshace el vínculo. Alta y edición van en una transacción (`TransactionManagerInterface`) y reemplazan la lista completa de `fileIds`.
+
+Cada materia tiene además un **color libre en hexadecimal** (`#RGB` o `#RRGGBB`, default `#409EFF`) que se elige en el formulario con un selector y un campo de texto. El dominio lo normaliza a minúsculas y rechaza otros formatos con `422`; se guarda en `subjects.color` (migración `20261126130000_add_color_to_subjects`) y se expone como `color` en el JSON de la materia. El color se aplica como franja y punto en las cards de materias, el detalle y los eventos, y como borde izquierdo en el menú lateral de materias y en los bloques del horario semanal. Al editar sin enviar `color` se conserva el anterior.
+
+Cada materia también tiene una **identidad visual** con un icono (`icon`) y **una sola imagen de portada**. El formulario ofrece un `el-select` buscable con los **293 iconos registrados** en `@element-plus/icons-vue` (catálogo en `frontend/src/utils/subjectIcons.js`) y guarda el nombre del componente, por ejemplo `School`, no el SVG. El backend mantiene `icon` como texto libre de hasta 32 caracteres por compatibilidad: `Subject::normalizeIcon()` valida y responde `422` si se excede; al editar, enviar `icon: ""` lo limpia y omitir la clave lo conserva. Los emojis guardados antes siguen funcionando en cards y detalle: `SubjectAvatar.vue` dibuja los nombres del catálogo con `<el-icon>` y cualquier otro valor como texto. La imagen se sube aparte, con `multipart/form-data` en el campo `image`, en `POST /api/subjects/{subjectId}/image` (reemplaza la anterior) y se quita con `DELETE /api/subjects/{subjectId}/image`. Acepta JPG, PNG, WebP y GIF de hasta 10 MB con MIME validado en el servidor: si el archivo no es imagen se guarda, se detecta, se borra y devuelve `422`. Vive en `public/media/subjects/{subjectId}/...`, se guarda en `subjects.image_path` (migración `20261127130000_add_subject_icon_and_image`) y se expone como `imageUrl` en el JSON. `SubjectAvatar.vue` muestra la imagen con el icono como badge, sólo el icono, o `📚` por defecto, en cards (medium) y detalle (large). En el submenú de materias, `AppMenu.vue` muestra directamente el icono elegido y, si la materia no tiene uno del catálogo, usa `CaretRight` (sin emoji ni portada). El formulario genera una vista previa antes de guardar y, si falla la subida de la imagen, permite reintentar sin duplicar la materia.
+
+El dashboard ya no muestra el saludo ni las cards de **Materias / Materias activas / Carreras**: arranca con **Próximos eventos**, que lista los recordatorios de todas las materias con fecha en los próximos **5 días hábiles** (lunes a viernes, hoy incluido, sin feriados), ordenados por fecha y hora. Debajo siguen el calendario semanal, la carga de archivos y **Materias recientes**. El front calcula el rango y filtra los recordatorios con los endpoints existentes (`GET /api/subjects/{subjectId}/reminders`): no hay un endpoint nuevo de eventos.
+
+La creación (`/subjects/{subjectId}/sections/new`) es un formulario mínimo con el título; al guardar se navega al detalle de la sección. Ese detalle **no tiene campos de edición inline**: muestra los tabs con borde **Archivos**, **Notas** y **Asistente IA**, dentro de una card (`section-form-card workspace-card`, `shadow="never"`) que ocupa todo el ancho disponible y usa la misma superficie que el detalle de materia. El toolbar con “Volver a la materia”, el título y los botones **Editar sección** / **Borrar sección** va dentro de esa card. El botón “Editar sección” abre un modal sólo con el título; “Borrar sección” pide confirmación.
 
 En **Archivos**, el uploader muestra únicamente la zona de carga: el archivo se guarda en la materia y se vincula a la sección. El botón **Asociar archivo a la sección** abre un modal con **todos** los archivos ya cargados en esa materia, con checkboxes para elegir varios a la vez; los que ya pertenecen a la sección aparecen seleccionados. Debajo del uploader se listan los archivos asociados a la sección, con **Ver original** para imágenes/PDF, **Ver Markdown** cuando existe (en un modal con el Markdown renderizado) y **Quitar de la sección** (desvincula el archivo, no lo borra de la materia). **Ver original** abre el contenido en un modal al **90% de la pantalla** (imagen con `<img>` o PDF con `<iframe>`, según el MIME), con botones **Cerrar**, **Compartir** (usa `navigator.share`, fallback a copiar el enlace al portapapeles y luego a un prompt) y **Descargar** (enlace con `download` y el nombre original). Asociar y desvincular usan el mismo `PUT` de sección con la lista completa de `fileIds`, sin cambios en la API.
 
-En **Notas** hay un listado con **+ Nueva nota** donde cada nota muestra **sólo el título**; si no tiene título, se usa como título la primera línea del contenido (sin marcadores Markdown y recortada). Al tocar una nota se abre un modal de lectura al **90% de la pantalla** que renderiza el contenido completo como Markdown (`MarkdownView`, el mismo visor sanitizado del resto del panel), con los botones **Editar**, **Borrar** y **Cerrar**; **Editar** convierte ese modal en un formulario de tamaño normal con el Markdown crudo, y **Borrar** pide confirmación antes de eliminar. La creación y el borrado de notas usan el mismo endpoint de actualización de sección (que reemplaza la lista completa), sin cambios en la API. Cada nota viaja con `source`: `manual` para las escritas a mano y `ai` para las guardadas desde el asistente; las de IA se identifican con el prefijo “IA · ” en el listado y con una etiqueta “Generada por IA” en el modal.
+En **Notas** hay un listado con **+ Nueva nota** donde cada nota muestra **sólo el título**; si no tiene título, se usa como título la primera línea del contenido (sin marcadores Markdown y recortada). Al tocar una nota se abre un modal de lectura al **90% de la pantalla** que renderiza el contenido completo como Markdown (`MarkdownView`, el mismo visor sanitizado del resto del panel), con los botones **Editar**, **Borrar** y **Cerrar**; **Editar** convierte ese modal en un formulario de tamaño normal con `MarkdownEditor.vue`: el contenido se escribe como Markdown con una barra de botones estilo WhatsApp (negrita, cursiva, tachado, monoespacio, enlace, lista, lista numerada y cita) que aplica el formato al texto seleccionado, y un switch **Editar / Vista previa** para ver el resultado renderizado antes de guardar. **Borrar** pide confirmación antes de eliminar. La creación y el borrado de notas usan el mismo endpoint de actualización de sección (que reemplaza la lista completa), sin cambios en la API. Cada nota viaja con `source`: `manual` para las escritas a mano y `ai` para las guardadas desde el asistente; las de IA se identifican con el prefijo “IA · ” en el listado y con una etiqueta “Generada por IA” en el modal.
 
 El asistente IA ya no es un botón flotante global: vive en el cuarto tab del detalle de sección (`SubjectAiPanel.vue`), por lo que siempre sabe la materia y la sección abierta. Usa el store `frontend/src/stores/ai.js`: sugerencias (“Resumir unidad”, “Generar preguntas de parcial”, “Mapa conceptual”, “Explicar concepto”, “Crear Flashcards”), historial, estado “Pensando…”, errores y respuestas en Markdown. El contexto que envía es el mismo de antes: materia, sección seleccionada, todas las secciones y notas, y el Markdown de todos los archivos. Cada respuesta tiene un botón **Guardar como nota IA**: agrega la respuesta al array `notes` de esa sección con `source: 'ai'` mediante el `PUT` de sección (sin endpoint nuevo). El historial se limpia al cambiar de sección para no mezclar contextos.
 
-El front llama a `POST /api/ai/chat` con `{ "subjectId": "<uuid>|null", "sectionId": "<uuid>|null", "question": "..." }` y recibe `{ "reply": "..." }` (respuesta completa, sin streaming). El módulo `Ai` del backend hace de proxy: arma un prompt en español con el nombre de la materia, la sección seleccionada (si viene `sectionId`), **todas** las secciones y notas y el **Markdown de todos los archivos** que lo tienen (el texto OCR queda como fallback para los que no), y lo envía al modelo configurado. Los archivos vinculados a la sección seleccionada se marcan como “en la sección seleccionada”. Hay topes de seguridad amplios (200.000 caracteres de contexto, 20.000 por nota y 50.000 por Markdown) que en uso normal no se alcanzan. El cliente descarta los bloques `<think>…</think>` que algunos modelos (como `lfm2.5`) devuelven antes de la respuesta visible. No hay CORS ni URL del servicio expuesta al navegador, y la ruta está protegida con JWT. Errores: `422` si falta la pregunta, `404` si la materia o la sección no existen (o la sección no pertenece a la materia) y `502` si el servicio de IA no responde o está mal configurado.
+El front llama a `POST /api/ai/chat` con `{ "subjectId": "<uuid|slug>|null", "sectionId": "<uuid|slug>|null", "question": "..." }` y recibe `{ "reply": "..." }` (respuesta completa, sin streaming). El módulo `Ai` del backend hace de proxy: arma un prompt en español con el nombre de la materia, la sección seleccionada (si viene `sectionId`), **todas** las secciones y notas y el **Markdown de todos los archivos** que lo tienen (el texto OCR queda como fallback para los que no), y lo envía al modelo configurado. Los archivos vinculados a la sección seleccionada se marcan como “en la sección seleccionada”. Hay topes de seguridad amplios (200.000 caracteres de contexto, 20.000 por nota y 50.000 por Markdown) que en uso normal no se alcanzan. El cliente descarta los bloques `<think>…</think>` que algunos modelos (como `lfm2.5`) devuelven antes de la respuesta visible. No hay CORS ni URL del servicio expuesta al navegador, y la ruta está protegida con JWT. Errores: `422` si falta la pregunta, `404` si la materia o la sección no existen (o la sección no pertenece a la materia) y `502` si el servicio de IA no responde o está mal configurado.
 
 La configuración va en `.env`: `AI_PROVIDER` (`ollama` o `openwebui`), `OLLAMA_BASE_URL`, `OPENWEBUI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (por defecto `lfm2.5:8b-a1b-q8_0`) y `AI_TIMEOUT` (120 s). Con `ollama` se llama a `{OLLAMA_BASE_URL}/api/chat` sin credenciales; con `openwebui` se usa `{OPENWEBUI_BASE_URL}/api/v1/chat/completions` y hace falta `AI_API_KEY`. En este proyecto la URL configurada es `OLLAMA_BASE_URL=http://serverlocal.local:11434` (responde `/api/tags` y lista `lfm2.5:8b-a1b-q8_0`). Si el backend PHP corre en un container del mismo Docker, también sirve `http://ollama:11434` —el nombre del servicio—; si corre en el host, `http://127.0.0.1:11434`. Ojo: `https://ia.gibanez.com.ar/` sirve **Open WebUI** en el puerto 8080 (respondió `405` en `/api/chat` y `401` en la API compatible), no el Ollama del puerto 11434; para usar ese dominio habría que pasar a `AI_PROVIDER=openwebui` y cargar una API key.
 

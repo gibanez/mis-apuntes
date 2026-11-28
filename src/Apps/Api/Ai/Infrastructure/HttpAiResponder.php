@@ -29,6 +29,9 @@ final class HttpAiResponder implements AiResponderInterface
     /** @var int */
     private $timeout;
 
+    /** @var int */
+    private $numCtx;
+
     public function __construct()
     {
         $this->provider = strtolower(trim((string) Env::get('AI_PROVIDER', 'ollama')));
@@ -40,6 +43,7 @@ final class HttpAiResponder implements AiResponderInterface
         $apiKey = trim((string) Env::get('AI_API_KEY', ''));
         $this->apiKey = $apiKey === '' ? null : $apiKey;
         $this->timeout = max(1, (int) Env::get('AI_TIMEOUT', '120'));
+        $this->numCtx = max(2048, (int) Env::get('AI_NUM_CTX', '32768'));
     }
 
     public function respond(string $systemPrompt, string $userPrompt): string
@@ -67,7 +71,9 @@ final class HttpAiResponder implements AiResponderInterface
             'model' => $this->model,
             'messages' => $messages,
             'stream' => false,
-            'options' => ['temperature' => 0.4],
+            // Ollama defaults to ~2048 tokens and drops the beginning of the
+            // prompt, which is where the notes index lives.
+            'options' => ['temperature' => 0.4, 'num_ctx' => $this->numCtx],
         ];
 
         $data = json_decode($this->postJson($this->baseUrl . '/api/chat', $payload), true);

@@ -10,6 +10,7 @@ use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Tests\Apps\Api\Career\Doubles\ImmediateTransactionManager;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemoryCareerRepository;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectRepository;
+use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectYearGroupRepository;
 
 test('crea una materia dentro de una carrera', function (): void {
     $careers = new InMemoryCareerRepository();
@@ -17,7 +18,7 @@ test('crea una materia dentro de una carrera', function (): void {
     $career = Career::create('Ingenieria');
     $careers->save($career);
 
-    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $subject = $handler->handle(new CreateSubjectCommand(
         $career->id(),
         'Matematica I',
@@ -41,7 +42,7 @@ test('crea una materia promocional', function (): void {
     $career = Career::create('Ingenieria');
     $careers->save($career);
 
-    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $subject = $handler->handle(new CreateSubjectCommand(
         $career->id(),
         'Matematica I',
@@ -65,7 +66,8 @@ test('rechaza crear una materia en una carrera inexistente', function (): void {
     $handler = new CreateSubjectHandler(
         new InMemoryCareerRepository(),
         new InMemorySubjectRepository(),
-        new ImmediateTransactionManager()
+        new ImmediateTransactionManager(),
+        new InMemorySubjectYearGroupRepository()
     );
 
     expect(function () use ($handler): void {
@@ -79,4 +81,33 @@ test('rechaza crear una materia en una carrera inexistente', function (): void {
             \Gaby\Apps\Api\Career\Domain\Subject::STATUS_ACTIVE
         ));
     })->toThrow(CareerNotFoundException::class);
+});
+
+test('guarda el email del docente con la materia', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Ingenieria');
+    $careers->save($career);
+
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
+    $subject = $handler->handle(new CreateSubjectCommand(
+        $career->id(),
+        'Matematica I',
+        null,
+        null,
+        null,
+        null,
+        Subject::STATUS_ACTIVE,
+        'Ana Lopez',
+        '+541112345678',
+        [],
+        Subject::KIND_REGULAR,
+        null,
+        null,
+        'ana.lopez@example.com'
+    ));
+
+    expect($subject->teacherEmail())->toBe('ana.lopez@example.com');
+    expect($subject->toArray()['teacherEmail'])->toBe('ana.lopez@example.com');
+    expect($subjects->findById($subject->id())->teacherEmail())->toBe('ana.lopez@example.com');
 });

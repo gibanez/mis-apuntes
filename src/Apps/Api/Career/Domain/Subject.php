@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gaby\Apps\Api\Career\Domain;
 
 use Gaby\Apps\Api\Career\Domain\Exception\InvalidScheduleException;
+use InvalidArgumentException;
 use Ramsey\Uuid\Uuid;
 
 final class Subject
@@ -15,11 +16,19 @@ final class Subject
     public const KIND_PROMOTIONAL = 'promotional';
     public const KIND_REGULAR = 'regular';
 
+    public const DEFAULT_COLOR = '#409EFF';
+
     /** @var string */
     private $id;
 
     /** @var string */
+    private $slug;
+
+    /** @var string */
     private $careerId;
+
+    /** @var string|null */
+    private $yearGroupId;
 
     /** @var string */
     private $name;
@@ -45,11 +54,23 @@ final class Subject
     /** @var string|null */
     private $teacherPhone;
 
+    /** @var string|null */
+    private $teacherEmail;
+
     /** @var SubjectSchedule[] */
     private $schedules;
 
     /** @var string */
     private $kind;
+
+    /** @var string Hex colour used to highlight the subject in the panel. */
+    private $color;
+
+    /** @var string|null Free-form icon (usually an emoji) shown next to the subject. */
+    private $icon;
+
+    /** @var string|null Relative path of the single cover image of the subject. */
+    private $imagePath;
 
     /**
      * @param SubjectSchedule[] $schedules
@@ -65,11 +86,19 @@ final class Subject
         string $status,
         ?string $teacherName,
         ?string $teacherPhone,
+        ?string $teacherEmail,
         array $schedules,
-        string $kind
+        string $kind,
+        ?string $color = null,
+        ?string $slug = null,
+        ?string $yearGroupId = null,
+        ?string $icon = null,
+        ?string $imagePath = null
     ) {
         $this->id = $id;
+        $this->slug = $slug === null ? Slug::fromName($name) : Slug::fromName($slug);
         $this->careerId = $careerId;
+        $this->yearGroupId = $yearGroupId;
         $this->name = $name;
         $this->description = $description;
         $this->semester = $semester;
@@ -78,8 +107,12 @@ final class Subject
         $this->status = $status;
         $this->teacherName = $teacherName;
         $this->teacherPhone = $teacherPhone;
+        $this->teacherEmail = $teacherEmail;
         $this->schedules = $schedules;
         $this->kind = $kind;
+        $this->color = self::normalizeColor($color);
+        $this->icon = self::normalizeIcon($icon);
+        $this->imagePath = $imagePath;
     }
 
     /**
@@ -96,7 +129,13 @@ final class Subject
         ?string $teacherName = null,
         ?string $teacherPhone = null,
         array $scheduleRows = [],
-        string $kind = self::KIND_REGULAR
+        string $kind = self::KIND_REGULAR,
+        ?string $color = null,
+        ?string $slug = null,
+        ?string $yearGroupId = null,
+        ?string $teacherEmail = null,
+        ?string $icon = null,
+        ?string $imagePath = null
     ): self {
         $id = Uuid::uuid4()->toString();
 
@@ -111,8 +150,14 @@ final class Subject
             $status,
             $teacherName,
             $teacherPhone,
+            $teacherEmail,
             self::buildSchedules($id, $scheduleRows, false),
-            $kind
+            $kind,
+            $color,
+            $slug,
+            $yearGroupId,
+            $icon,
+            $imagePath
         );
     }
 
@@ -131,7 +176,13 @@ final class Subject
         ?string $teacherName = null,
         ?string $teacherPhone = null,
         array $scheduleRows = [],
-        string $kind = self::KIND_REGULAR
+        string $kind = self::KIND_REGULAR,
+        ?string $color = null,
+        ?string $slug = null,
+        ?string $yearGroupId = null,
+        ?string $teacherEmail = null,
+        ?string $icon = null,
+        ?string $imagePath = null
     ): self {
         return new self(
             $id,
@@ -144,8 +195,14 @@ final class Subject
             $status,
             $teacherName,
             $teacherPhone,
+            $teacherEmail,
             self::buildSchedules($id, $scheduleRows, true),
-            $kind
+            $kind,
+            $color,
+            $slug,
+            $yearGroupId,
+            $icon,
+            $imagePath
         );
     }
 
@@ -154,9 +211,19 @@ final class Subject
         return $this->id;
     }
 
+    public function slug(): string
+    {
+        return $this->slug;
+    }
+
     public function careerId(): string
     {
         return $this->careerId;
+    }
+
+    public function yearGroupId(): ?string
+    {
+        return $this->yearGroupId;
     }
 
     public function name(): string
@@ -194,6 +261,28 @@ final class Subject
         return $this->kind;
     }
 
+    public function color(): string
+    {
+        return $this->color;
+    }
+
+    public function icon(): ?string
+    {
+        return $this->icon;
+    }
+
+    public function imagePath(): ?string
+    {
+        return $this->imagePath;
+    }
+
+    public function imageUrl(): ?string
+    {
+        return $this->imagePath === null
+            ? null
+            : '/api/subjects/' . $this->slug . '/image';
+    }
+
     public function isPromotional(): bool
     {
         return $this->kind === self::KIND_PROMOTIONAL;
@@ -207,6 +296,11 @@ final class Subject
     public function teacherPhone(): ?string
     {
         return $this->teacherPhone;
+    }
+
+    public function teacherEmail(): ?string
+    {
+        return $this->teacherEmail;
     }
 
     /**
@@ -245,7 +339,12 @@ final class Subject
         ?string $teacherName = null,
         ?string $teacherPhone = null,
         array $scheduleRows = [],
-        string $kind = self::KIND_REGULAR
+        string $kind = self::KIND_REGULAR,
+        ?string $color = null,
+        ?string $yearGroupId = null,
+        ?string $teacherEmail = null,
+        ?string $icon = null,
+        bool $clearIcon = false
     ): void {
         $this->name = $name;
         $this->description = $description;
@@ -255,8 +354,32 @@ final class Subject
         $this->status = $status;
         $this->teacherName = $teacherName;
         $this->teacherPhone = $teacherPhone;
+        $this->teacherEmail = $teacherEmail;
         $this->schedules = self::buildSchedules($this->id, $scheduleRows, false);
         $this->kind = $kind;
+        $this->yearGroupId = $yearGroupId;
+
+        if ($color !== null) {
+            $this->color = self::normalizeColor($color);
+        }
+
+        if ($clearIcon) {
+            $this->icon = null;
+        } elseif ($icon !== null) {
+            $this->icon = self::normalizeIcon($icon);
+        }
+    }
+
+    /**
+     * Replaces the single cover image. A null path removes it.
+     */
+    public function replaceImage(?string $path): void
+    {
+        if ($path !== null && strpos($path, 'media/subjects/') !== 0) {
+            throw new InvalidArgumentException('Invalid subject image path.');
+        }
+
+        $this->imagePath = $path;
     }
 
     public function activate(): void
@@ -276,7 +399,9 @@ final class Subject
     {
         return [
             'id' => $this->id,
+            'slug' => $this->slug,
             'careerId' => $this->careerId,
+            'yearGroupId' => $this->yearGroupId,
             'name' => $this->name,
             'description' => $this->description,
             'semester' => $this->semester,
@@ -284,12 +409,56 @@ final class Subject
             'workloadHours' => $this->workloadHours,
             'status' => $this->status,
             'kind' => $this->kind,
+            'color' => $this->color,
+            'icon' => $this->icon,
+            'imageUrl' => $this->imageUrl(),
             'teacherName' => $this->teacherName,
             'teacherPhone' => $this->teacherPhone,
+            'teacherEmail' => $this->teacherEmail,
             'schedules' => array_map(function (SubjectSchedule $schedule): array {
                 return $schedule->toArray();
             }, $this->schedules),
         ];
+    }
+
+    private static function normalizeColor(?string $color): string
+    {
+        if ($color === null || trim($color) === '') {
+            return self::DEFAULT_COLOR;
+        }
+
+        $value = strtolower(trim($color));
+
+        if (!preg_match('/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/', $value)) {
+            throw new InvalidArgumentException('Invalid subject color. Use #RGB or #RRGGBB.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Icons are free text (usually one or more emojis). At most 32 Unicode
+     * characters are kept so the value always fits in the database column.
+     */
+    public static function normalizeIcon(?string $icon): ?string
+    {
+        if ($icon === null) {
+            return null;
+        }
+
+        $value = trim($icon);
+
+        if ($value === '') {
+            return null;
+        }
+
+        $characters = preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY);
+
+        if ($characters === false || count($characters) > 32) {
+            throw new InvalidArgumentException('Subject icon must be at most 32 characters.');
+        }
+
+        return $value;
     }
 
     /**

@@ -8,6 +8,8 @@ interface SubjectFileRepositoryInterface
 {
     public function findById(string $id): ?SubjectFile;
 
+    public function findByIdForUser(string $id, string $userId): ?SubjectFile;
+
     /**
      * @return SubjectFile[]
      */
@@ -17,6 +19,11 @@ interface SubjectFileRepositoryInterface
      * @return SubjectFile[]
      */
     public function findAll(): array;
+
+    /**
+     * @return SubjectFile[]
+     */
+    public function findAllForUser(string $userId): array;
 
     public function save(SubjectFile $file): void;
 

@@ -28,6 +28,43 @@ final class MysqlSubjectSectionRepository implements SubjectSectionRepositoryInt
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function findByIdOrSlug(string $idOrSlug): ?SubjectSection
+    {
+        return $this->findById($idOrSlug) ?? $this->findBySlug($idOrSlug);
+    }
+
+    public function existsBySlug(string $slug, ?string $excludeId = null): bool
+    {
+        $sql = 'SELECT COUNT(*) FROM subject_sections WHERE slug = :slug';
+        $params = ['slug' => $slug];
+
+        if ($excludeId !== null) {
+            $sql .= ' AND id <> :exclude_id';
+            $params['exclude_id'] = $excludeId;
+        }
+
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+
+        return (int) $statement->fetchColumn() > 0;
+    }
+
+    public function existsBySlugForSubject(string $slug, string $subjectId, ?string $excludeId = null): bool
+    {
+        $sql = 'SELECT COUNT(*) FROM subject_sections WHERE slug = :slug AND subject_id = :subject_id';
+        $params = ['slug' => $slug, 'subject_id' => $subjectId];
+
+        if ($excludeId !== null) {
+            $sql .= ' AND id <> :exclude_id';
+            $params['exclude_id'] = $excludeId;
+        }
+
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+
+        return (int) $statement->fetchColumn() > 0;
+    }
+
     /**
      * @return SubjectSection[]
      */
@@ -44,12 +81,13 @@ final class MysqlSubjectSectionRepository implements SubjectSectionRepositoryInt
     public function save(SubjectSection $section): void
     {
         $statement = $this->pdo->prepare(
-            'INSERT INTO subject_sections (id, subject_id, title)
-             VALUES (:id, :subject_id, :title)
+            'INSERT INTO subject_sections (id, slug, subject_id, title)
+             VALUES (:id, :slug, :subject_id, :title)
              ON DUPLICATE KEY UPDATE title = VALUES(title)'
         );
         $statement->execute([
             'id' => $section->id(),
+            'slug' => $section->slug(),
             'subject_id' => $section->subjectId(),
             'title' => $section->title(),
         ]);
@@ -114,6 +152,15 @@ final class MysqlSubjectSectionRepository implements SubjectSectionRepositoryInt
         }
     }
 
+    private function findBySlug(string $slug): ?SubjectSection
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM subject_sections WHERE slug = :slug LIMIT 1');
+        $statement->execute(['slug' => $slug]);
+        $row = $statement->fetch();
+
+        return $row === false ? null : $this->hydrate($row);
+    }
+
     /**
      * @param array<string, mixed> $row
      */
@@ -124,7 +171,8 @@ final class MysqlSubjectSectionRepository implements SubjectSectionRepositoryInt
             (string) $row['subject_id'],
             (string) $row['title'],
             $this->fileIdsFor((string) $row['id']),
-            $this->noteRowsFor((string) $row['id'])
+            $this->noteRowsFor((string) $row['id']),
+            isset($row['slug']) ? (string) $row['slug'] : null
         );
     }
 

@@ -12,6 +12,7 @@ use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Tests\Apps\Api\Career\Doubles\ImmediateTransactionManager;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemoryCareerRepository;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectRepository;
+use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectYearGroupRepository;
 
 function subjectScheduleFixture(): array
 {
@@ -26,7 +27,7 @@ function subjectScheduleFixture(): array
 test('el caso de uso persiste varios bloques y el docente', function (): void {
     [$careers, $subjects, $career] = subjectScheduleFixture();
 
-    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $subject = $handler->handle(new CreateSubjectCommand(
         $career->id(),
         'Matematica I',
@@ -55,7 +56,7 @@ test('el caso de uso persiste varios bloques y el docente', function (): void {
 test('el caso de uso de edicion reemplaza y limpia los bloques', function (): void {
     [$careers, $subjects, $career] = subjectScheduleFixture();
 
-    $create = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $create = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $subject = $create->handle(new CreateSubjectCommand(
         $career->id(),
         'Fisica I',
@@ -66,7 +67,7 @@ test('el caso de uso de edicion reemplaza y limpia los bloques', function (): vo
         Subject::STATUS_ACTIVE
     ));
 
-    $update = new UpdateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $update = new UpdateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $updated = $update->handle(new UpdateSubjectCommand(
         $career->id(),
         $subject->id(),
@@ -103,7 +104,7 @@ test('el caso de uso de edicion reemplaza y limpia los bloques', function (): vo
 test('el caso de uso rechaza un bloque incompleto', function (): void {
     [$careers, $subjects, $career] = subjectScheduleFixture();
 
-    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $handler = new CreateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
 
     expect(function () use ($handler, $career): void {
         $handler->handle(new CreateSubjectCommand(

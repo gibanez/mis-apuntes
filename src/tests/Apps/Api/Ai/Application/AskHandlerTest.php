@@ -133,6 +133,9 @@ it('names the selected section and sends all notes and all file Markdown', funct
     expect($responder->userPrompt)->toContain('Materia: Psicologia Educacional');
     expect($responder->userPrompt)->toContain('Sección seleccionada: Parcial 2');
     expect($responder->userPrompt)->toContain('- Sección: Parcial 2 (seleccionada)');
+    expect($responder->userPrompt)->toContain('Índice de notas por título:');
+    expect($responder->userPrompt)->toContain('- "Primer tema" (sección: Parcial 1)');
+    expect($responder->userPrompt)->toContain('  * Nota "Segundo tema":');
     expect($responder->userPrompt)->toContain('Nota del parcial 1');
     expect($responder->userPrompt)->toContain('Nota del parcial 2');
     expect($responder->userPrompt)->toContain('# Markdown 1');

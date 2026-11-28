@@ -10,6 +10,7 @@ use Gaby\Apps\Api\Ai\Application\ProcessAiTasks\ProcessAiTasksCommand;
 use Gaby\Apps\Api\Ai\Application\ProcessAiTasks\ProcessAiTasksHandler;
 use Gaby\Apps\Api\Ai\Domain\AiTaskRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectFileNotFoundException;
+use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
 use Gaby\Shared\Http\JsonResponseTrait;
 use Gaby\Shared\Http\RequestInputTrait;
 use InvalidArgumentException;
@@ -30,14 +31,19 @@ final class AiTaskController
     /** @var AiTaskRepositoryInterface */
     private $tasks;
 
+    /** @var SubjectFileRepositoryInterface */
+    private $files;
+
     public function __construct(
         ProcessAiTasksHandler $process,
         EnqueueFileMarkdownHandler $enqueue,
-        AiTaskRepositoryInterface $tasks
+        AiTaskRepositoryInterface $tasks,
+        SubjectFileRepositoryInterface $files
     ) {
         $this->process = $process;
         $this->enqueue = $enqueue;
         $this->tasks = $tasks;
+        $this->files = $files;
     }
 
     /**
@@ -54,7 +60,10 @@ final class AiTaskController
             $limit = $this->optionalInt($data, 'limit', 1);
             $limit = $limit === null || $limit > 20 ? 3 : $limit;
 
-            return $this->json($response, $this->process->handle(new ProcessAiTasksCommand($limit)));
+            return $this->json($response, $this->process->handle(new ProcessAiTasksCommand(
+                $limit,
+                $this->userId($request)
+            )));
         } catch (InvalidArgumentException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 422);
         }
@@ -68,7 +77,7 @@ final class AiTaskController
         return $this->json($response, [
             'tasks' => array_map(function ($task): array {
                 return $task->toArray();
-            }, $this->tasks->findRecent($limit)),
+            }, $this->tasks->findRecent($limit, $this->userId($request))),
         ]);
     }
 
@@ -78,9 +87,13 @@ final class AiTaskController
             $body = $request->getParsedBody();
             $data = is_array($body) ? $body : [];
 
-            $task = $this->enqueue->handle(new EnqueueFileMarkdownCommand(
-                $this->requireString($data, 'fileId')
-            ));
+            $fileId = $this->requireString($data, 'fileId');
+
+            if ($this->files->findByIdForUser($fileId, $this->userId($request)) === null) {
+                throw SubjectFileNotFoundException::withId($fileId);
+            }
+
+            $task = $this->enqueue->handle(new EnqueueFileMarkdownCommand($fileId));
         } catch (InvalidArgumentException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 422);
         } catch (SubjectFileNotFoundException $error) {
@@ -88,5 +101,10 @@ final class AiTaskController
         }
 
         return $this->json($response, ['task' => $task->toArray()], 202);
+    }
+
+    private function userId(Request $request): string
+    {
+        return (string) $request->getAttribute('userId');
     }
 }

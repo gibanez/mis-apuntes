@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
 import { useCareerStore } from '../stores/careers'
 import { useThemeStore } from '../stores/theme'
 import AppMenu from './AppMenu.vue'
+import AppSearch from './AppSearch.vue'
 import SubjectFormDialog from './SubjectFormDialog.vue'
 
 const auth = useAuthStore()
@@ -21,11 +22,15 @@ const createCareerId = ref('')
 const activeMenu = computed(() => {
   if (route.path.startsWith('/subjects/')) return route.path
   if (route.path.startsWith('/subjects')) return 'subjects-menu'
-  if (route.path.startsWith('/careers')) return '/careers'
   return route.path
 })
 
 onMounted(async () => {
+  try {
+    await auth.fetchMe()
+  } catch (error) {
+    // El filtro del menú queda sin preferencia hasta que se pueda cargar.
+  }
   try {
     await store.loadOverview()
   } catch (error) {
@@ -52,21 +57,11 @@ function closeMobileMenu() {
 async function onSaved() {
   try {
     await store.loadOverview()
-    ElMessage.success('Materia creada.')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : 'No se pudo actualizar el resumen.')
   }
 }
 
-async function logout() {
-  await ElMessageBox.confirm('¿Cerrar sesión?', 'Confirmar', {
-    confirmButtonText: 'Cerrar sesión',
-    cancelButtonText: 'Cancelar',
-    type: 'warning',
-  })
-  auth.logout()
-  router.push({ name: 'login' })
-}
 </script>
 
 <template>
@@ -83,8 +78,10 @@ async function logout() {
         </el-button>
         mis<span>apuntes</span>
       </div>
+      <div class="app-search-slot">
+        <AppSearch />
+      </div>
       <div class="app-user">
-        <a class="site-link" href="/site">Sitio público</a>
         <span class="user-name">{{ auth.displayName }}</span>
 
         <el-tooltip
@@ -95,11 +92,6 @@ async function logout() {
             <el-icon><Sunny v-if="theme.mode === 'dark'" /><Moon v-else /></el-icon>
           </el-button>
         </el-tooltip>
-
-        <el-button size="small" type="danger" plain @click="logout">
-          <el-icon class="logout-icon"><SwitchButton /></el-icon>
-          <span class="logout-label">Cerrar sesión</span>
-        </el-button>
       </div>
     </el-header>
 
@@ -141,15 +133,17 @@ async function logout() {
   margin-right: 2px;
 }
 
-.app-user span,
-.app-user .site-link {
+.app-search-slot {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.app-user span {
   font-size: 14px;
   color: #e5e7eb;
   text-decoration: none;
-}
-
-.app-user .site-link:hover {
-  color: #93c5fd;
 }
 
 .header-icon-button {
@@ -163,12 +157,19 @@ async function logout() {
 }
 
 .sidebar-drawer :deep(.el-drawer__body) {
+  height: 100%;
   padding: 0;
 }
 
 @media (max-width: 900px) {
   .mobile-menu-button {
     display: inline-flex;
+  }
+
+  .app-search-slot {
+    flex: 0 1 auto;
+    margin-left: auto;
+    justify-content: flex-end;
   }
 }
 </style>

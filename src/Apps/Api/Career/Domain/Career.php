@@ -15,6 +15,12 @@ final class Career
     private $id;
 
     /** @var string */
+    private $userId;
+
+    /** @var string */
+    private $slug;
+
+    /** @var string */
     private $name;
 
     /** @var string|null */
@@ -28,12 +34,16 @@ final class Career
 
     private function __construct(
         string $id,
+        string $userId,
         string $name,
         ?string $description,
         ?int $durationSemesters,
-        string $status
+        string $status,
+        ?string $slug = null
     ) {
         $this->id = $id;
+        $this->userId = $userId;
+        $this->slug = $slug === null ? Slug::fromName($name) : Slug::fromName($slug);
         $this->name = $name;
         $this->description = $description;
         $this->durationSemesters = $durationSemesters;
@@ -44,14 +54,18 @@ final class Career
         string $name,
         ?string $description = null,
         ?int $durationSemesters = null,
-        string $status = self::STATUS_ACTIVE
+        string $status = self::STATUS_ACTIVE,
+        ?string $slug = null,
+        string $userId = 'user-1'
     ): self {
         return new self(
             Uuid::uuid4()->toString(),
+            $userId,
             $name,
             $description,
             $durationSemesters,
-            $status
+            $status,
+            $slug
         );
     }
 
@@ -60,14 +74,31 @@ final class Career
         string $name,
         ?string $description,
         ?int $durationSemesters,
-        string $status
+        string $status,
+        ?string $slug = null,
+        string $userId = 'user-1'
     ): self {
-        return new self($id, $name, $description, $durationSemesters, $status);
+        return new self($id, $userId, $name, $description, $durationSemesters, $status, $slug);
     }
 
     public function id(): string
     {
         return $this->id;
+    }
+
+    public function userId(): string
+    {
+        return $this->userId;
+    }
+
+    public function belongsToUser(string $userId): bool
+    {
+        return $this->userId === $userId;
+    }
+
+    public function slug(): string
+    {
+        return $this->slug;
     }
 
     public function name(): string
@@ -124,6 +155,8 @@ final class Career
     {
         return [
             'id' => $this->id,
+            'userId' => $this->userId,
+            'slug' => $this->slug,
             'name' => $this->name,
             'description' => $this->description,
             'durationSemesters' => $this->durationSemesters,

@@ -56,15 +56,16 @@ final class MysqlUserRepository implements UserRepositoryInterface
     public function save(User $user): void
     {
         $statement = $this->pdo->prepare(
-            'INSERT INTO users (id, name, email, password_hash, status, provider, google_id)
-             VALUES (:id, :name, :email, :password_hash, :status, :provider, :google_id)
+            'INSERT INTO users (id, name, email, password_hash, status, provider, google_id, default_year_group_id)
+             VALUES (:id, :name, :email, :password_hash, :status, :provider, :google_id, :default_year_group_id)
              ON DUPLICATE KEY UPDATE
                 name = VALUES(name),
                 email = VALUES(email),
                 password_hash = VALUES(password_hash),
                 status = VALUES(status),
                 provider = VALUES(provider),
-                google_id = VALUES(google_id)'
+                google_id = VALUES(google_id),
+                default_year_group_id = VALUES(default_year_group_id)'
         );
 
         $statement->execute([
@@ -75,6 +76,7 @@ final class MysqlUserRepository implements UserRepositoryInterface
             'status' => $user->status(),
             'provider' => $user->provider(),
             'google_id' => $user->googleId(),
+            'default_year_group_id' => $user->defaultYearGroupId(),
         ]);
     }
 
@@ -90,7 +92,10 @@ final class MysqlUserRepository implements UserRepositoryInterface
             $row['password_hash'] === null ? null : (string) $row['password_hash'],
             (string) $row['status'],
             (string) $row['provider'],
-            $row['google_id'] === null ? null : (string) $row['google_id']
+            $row['google_id'] === null ? null : (string) $row['google_id'],
+            isset($row['default_year_group_id']) && $row['default_year_group_id'] !== null
+                ? (string) $row['default_year_group_id']
+                : null
         );
     }
 }

@@ -17,6 +17,9 @@ final class SubjectSection
     private $id;
 
     /** @var string */
+    private $slug;
+
+    /** @var string */
     private $subjectId;
 
     /** @var string */
@@ -37,9 +40,11 @@ final class SubjectSection
         string $subjectId,
         string $title,
         array $notes,
-        array $fileIds
+        array $fileIds,
+        ?string $slug = null
     ) {
         $this->id = $id;
+        $this->slug = $slug === null ? Slug::fromName($title) : Slug::fromName($slug);
         $this->subjectId = $subjectId;
         $this->title = $title;
         $this->notes = $notes;
@@ -54,16 +59,19 @@ final class SubjectSection
         string $subjectId,
         string $title,
         array $fileIds = [],
-        array $noteRows = []
+        array $noteRows = [],
+        ?string $slug = null
     ): self {
         $id = Uuid::uuid4()->toString();
+        $normalizedTitle = self::normalizeTitle($title);
 
         return new self(
             $id,
             $subjectId,
-            self::normalizeTitle($title),
+            $normalizedTitle,
             self::buildNotes($id, $noteRows, false),
-            self::normalizeFileIds($fileIds)
+            self::normalizeFileIds($fileIds),
+            $slug === null ? Slug::fromName($normalizedTitle) : $slug
         );
     }
 
@@ -76,20 +84,27 @@ final class SubjectSection
         string $subjectId,
         string $title,
         array $fileIds = [],
-        array $noteRows = []
+        array $noteRows = [],
+        ?string $slug = null
     ): self {
         return new self(
             $id,
             $subjectId,
             self::normalizeTitle($title),
             self::buildNotes($id, $noteRows, true),
-            self::normalizeFileIds($fileIds)
+            self::normalizeFileIds($fileIds),
+            $slug
         );
     }
 
     public function id(): string
     {
         return $this->id;
+    }
+
+    public function slug(): string
+    {
+        return $this->slug;
     }
 
     public function subjectId(): string
@@ -154,6 +169,7 @@ final class SubjectSection
     {
         return [
             'id' => $this->id,
+            'slug' => $this->slug,
             'subjectId' => $this->subjectId,
             'title' => $this->title,
             'fileIds' => $this->fileIds,

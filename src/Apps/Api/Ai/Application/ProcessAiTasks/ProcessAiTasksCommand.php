@@ -9,8 +9,12 @@ final class ProcessAiTasksCommand
     /** @var int */
     public $limit;
 
-    public function __construct(int $limit = 3)
+    /** @var string|null */
+    public $userId;
+
+    public function __construct(int $limit = 3, ?string $userId = null)
     {
         $this->limit = $limit;
+        $this->userId = $userId;
     }
 }

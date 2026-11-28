@@ -34,11 +34,6 @@ final class RegisterHandler
 
         $token = $this->tokens->generate($user->id(), $user->email());
 
-        return new RegisterResult($token, [
-            'id' => $user->id(),
-            'name' => $user->name(),
-            'email' => $user->email(),
-            'provider' => $user->provider(),
-        ]);
+        return new RegisterResult($token, $user->toArray());
     }
 }

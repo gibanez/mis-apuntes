@@ -3,12 +3,17 @@ import { useAuthStore } from '../stores/auth'
 import AppLayout from '../components/AppLayout.vue'
 import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
-import DashboardView from '../views/DashboardView.vue'
-import SubjectsView from '../views/SubjectsView.vue'
-import SubjectDetailView from '../views/SubjectDetailView.vue'
-import SubjectSectionFormView from '../views/SubjectSectionFormView.vue'
-import CareersView from '../views/CareersView.vue'
-import CareerDetailView from '../views/CareerDetailView.vue'
+
+// The login gate stays in the initial bundle; the workspace views load on demand.
+const DashboardView = () => import('../views/DashboardView.vue')
+const SubjectsView = () => import('../views/SubjectsView.vue')
+const SubjectDetailView = () => import('../views/SubjectDetailView.vue')
+const SubjectSectionFormView = () => import('../views/SubjectSectionFormView.vue')
+const CareersView = () => import('../views/CareersView.vue')
+const CareerDetailView = () => import('../views/CareerDetailView.vue')
+const ProfileView = () => import('../views/ProfileView.vue')
+const ConfigView = () => import('../views/ConfigView.vue')
+const ConfigYearsView = () => import('../views/ConfigYearsView.vue')
 
 const router = createRouter({
   history: createWebHistory(),
@@ -32,21 +37,26 @@ const router = createRouter({
       children: [
         { path: 'dashboard', name: 'dashboard', component: DashboardView },
         { path: 'subjects', name: 'subjects', component: SubjectsView },
-        { path: 'subjects/:id', name: 'subject-detail', component: SubjectDetailView, props: true },
         {
-          path: 'subjects/:subjectId/sections/new',
+          path: 'subjects/:subjectSlug',
+          name: 'subject-detail',
+          component: SubjectDetailView,
+          props: true,
+        },
+        {
+          path: 'subjects/:subjectSlug/sections/new',
           name: 'section-new',
           component: SubjectSectionFormView,
           props: true,
         },
         {
-          path: 'subjects/:subjectId/sections/:sectionId',
+          path: 'subjects/:subjectSlug/sections/:sectionSlug',
           name: 'section-detail',
           component: SubjectSectionFormView,
           props: true,
         },
         {
-          path: 'subjects/:subjectId/sections/:sectionId/edit',
+          path: 'subjects/:subjectSlug/sections/:sectionSlug/edit',
           redirect: (to) => ({
             name: 'section-detail',
             params: to.params,
@@ -54,7 +64,15 @@ const router = createRouter({
           }),
         },
         { path: 'careers', name: 'careers', component: CareersView },
-        { path: 'careers/:id', name: 'career-detail', component: CareerDetailView, props: true },
+        {
+          path: 'careers/:careerSlug',
+          name: 'career-detail',
+          component: CareerDetailView,
+          props: true,
+        },
+        { path: 'config', name: 'config', component: ConfigView },
+        { path: 'config/years', name: 'config-years', component: ConfigYearsView },
+        { path: 'profile', name: 'profile', component: ProfileView },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/subjects' },

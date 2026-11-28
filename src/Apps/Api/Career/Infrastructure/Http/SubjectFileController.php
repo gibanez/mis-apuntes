@@ -14,11 +14,13 @@ use Gaby\Apps\Api\Career\Application\ListSubjectFiles\ListSubjectFilesHandler;
 use Gaby\Apps\Api\Career\Application\ListSubjectFiles\ListSubjectFilesQuery;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileHandler;
+use Gaby\Apps\Api\Career\Application\Ownership\OwnershipResolver;
 use Gaby\Apps\Api\Career\Domain\Exception\OcrExtractionException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectFileNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
+use Gaby\Apps\Api\Career\Domain\SubjectFileStorageInterface;
 use Gaby\Shared\Http\JsonResponseTrait;
 use Gaby\Shared\Http\RequestInputTrait;
 use InvalidArgumentException;
@@ -46,23 +48,33 @@ final class SubjectFileController
     /** @var EnqueueSubjectFileMarkdownHandler */
     private $enqueueMarkdown;
 
+    /** @var OwnershipResolver */
+    private $ownership;
+
+    /** @var SubjectFileStorageInterface */
+    private $storage;
+
     public function __construct(
         UploadSubjectFileHandler $upload,
         ListSubjectFilesHandler $listFiles,
         DeleteSubjectFileHandler $deleteFile,
         ExtractSubjectFileOcrHandler $extractOcr,
-        EnqueueSubjectFileMarkdownHandler $enqueueMarkdown
+        EnqueueSubjectFileMarkdownHandler $enqueueMarkdown,
+        OwnershipResolver $ownership,
+        SubjectFileStorageInterface $storage
     ) {
         $this->upload = $upload;
         $this->listFiles = $listFiles;
         $this->deleteFile = $deleteFile;
         $this->extractOcr = $extractOcr;
         $this->enqueueMarkdown = $enqueueMarkdown;
+        $this->ownership = $ownership;
+        $this->storage = $storage;
     }
 
     public function listAll(Request $request, Response $response, array $args): Response
     {
-        $files = $this->listFiles->handle(new ListSubjectFilesQuery());
+        $files = $this->listFiles->handle(new ListSubjectFilesQuery(null, $this->userId($request)));
 
         return $this->json($response, [
             'files' => array_map(function (SubjectFile $file): array {
@@ -74,7 +86,7 @@ final class SubjectFileController
     public function list(Request $request, Response $response, array $args): Response
     {
         try {
-            $files = $this->listFiles->handle(new ListSubjectFilesQuery((string) $args['subjectId']));
+            $files = $this->listFiles->handle(new ListSubjectFilesQuery($this->resolveSubjectId($this->userId($request), (string) $args['subjectId'])));
         } catch (SubjectNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
         }
@@ -86,14 +98,52 @@ final class SubjectFileController
         ]);
     }
 
+    public function download(Request $request, Response $response, array $args): Response
+    {
+        try {
+            $file = $this->ownership->file(
+                $this->userId($request),
+                (string) $args['subjectId'],
+                (string) $args['fileId']
+            );
+        } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
+            return $this->json($response, ['error' => $error->getMessage()], 404);
+        }
+
+        $absolutePath = $this->storage->absolutePath($file->path());
+
+        if (!is_file($absolutePath)) {
+            return $this->json($response, ['error' => 'The file is no longer available.'], 404);
+        }
+
+        $contents = file_get_contents($absolutePath);
+
+        if ($contents === false) {
+            return $this->json($response, ['error' => 'The file could not be read.'], 500);
+        }
+
+        $response->getBody()->write($contents);
+
+        return $response
+            ->withHeader('Content-Type', $file->mimeType())
+            ->withHeader('Content-Disposition', "inline; filename*=UTF-8''" . rawurlencode($file->originalName()))
+            ->withHeader('Cache-Control', 'private, no-store');
+    }
+
     public function upload(Request $request, Response $response, array $args): Response
     {
         try {
             $fileData = $this->readUploadedFile();
             $body = $request->getParsedBody();
             $sectionId = $this->optionalString(is_array($body) ? $body : [], 'sectionId');
+            $subjectId = $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']);
+
+            if ($sectionId !== null) {
+                $sectionId = $this->resolveSectionId($this->userId($request), $subjectId, $sectionId);
+            }
+
             $file = $this->upload->handle(new UploadSubjectFileCommand(
-                (string) $args['subjectId'],
+                $subjectId,
                 $fileData['temporaryPath'],
                 $fileData['originalName'],
                 $fileData['mimeType'],
@@ -115,7 +165,7 @@ final class SubjectFileController
     {
         try {
             $file = $this->extractOcr->handle(new ExtractSubjectFileOcrCommand(
-                (string) $args['subjectId'],
+                $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']),
                 (string) $args['fileId']
             ));
         } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
@@ -133,7 +183,7 @@ final class SubjectFileController
     {
         try {
             $this->enqueueMarkdown->handle(new EnqueueSubjectFileMarkdownCommand(
-                (string) $args['subjectId'],
+                $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']),
                 (string) $args['fileId']
             ));
         } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
@@ -147,7 +197,7 @@ final class SubjectFileController
     {
         try {
             $this->deleteFile->handle(new DeleteSubjectFileCommand(
-                (string) $args['subjectId'],
+                $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']),
                 (string) $args['fileId']
             ));
         } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
@@ -155,6 +205,21 @@ final class SubjectFileController
         }
 
         return $response->withStatus(204);
+    }
+
+    private function userId(Request $request): string
+    {
+        return (string) $request->getAttribute('userId');
+    }
+
+    private function resolveSubjectId(string $userId, string $idOrSlug): string
+    {
+        return $this->ownership->subject($userId, $idOrSlug)->id();
+    }
+
+    private function resolveSectionId(string $userId, string $subjectId, string $idOrSlug): string
+    {
+        return $this->ownership->section($userId, $subjectId, $idOrSlug)->id();
     }
 
     /**

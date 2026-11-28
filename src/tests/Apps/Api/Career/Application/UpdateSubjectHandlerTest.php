@@ -9,6 +9,7 @@ use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Tests\Apps\Api\Career\Doubles\ImmediateTransactionManager;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemoryCareerRepository;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectRepository;
+use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectYearGroupRepository;
 
 test('actualiza el detalle academico de una materia', function (): void {
     $careers = new InMemoryCareerRepository();
@@ -20,7 +21,7 @@ test('actualiza el detalle academico de una materia', function (): void {
     $subject = Subject::create($career->id(), 'Matematica I');
     $subjects->save($subject);
 
-    $handler = new UpdateSubjectHandler($careers, $subjects, new ImmediateTransactionManager());
+    $handler = new UpdateSubjectHandler($careers, $subjects, new ImmediateTransactionManager(), new InMemorySubjectYearGroupRepository());
     $updated = $handler->handle(new UpdateSubjectCommand(
         $career->id(),
         $subject->id(),

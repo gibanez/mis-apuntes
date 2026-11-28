@@ -74,13 +74,21 @@ final class MysqlAiTaskRepository implements AiTaskRepositoryInterface
     /**
      * @return AiTask[]
      */
-    public function findPending(int $limit): array
+    public function findPending(int $limit, ?string $userId = null): array
     {
         $limit = max(1, min(50, $limit));
-        $statement = $this->pdo->query(
-            "SELECT * FROM ai_tasks WHERE status = '" . AiTask::STATUS_PENDING
-            . "' ORDER BY seq ASC LIMIT " . $limit
+        $parameters = [':status' => AiTask::STATUS_PENDING];
+        $where = ' WHERE t.status = :status';
+
+        if ($userId !== null) {
+            $where .= ' AND c.user_id = :user_id';
+            $parameters[':user_id'] = $userId;
+        }
+
+        $statement = $this->pdo->prepare(
+            'SELECT t.* FROM ai_tasks t' . $this->ownerJoin($userId) . $where . ' ORDER BY t.seq ASC LIMIT :limit'
         );
+        $this->bind($statement, $parameters, $limit);
 
         return array_map([$this, 'hydrate'], $statement->fetchAll());
     }
@@ -88,10 +96,21 @@ final class MysqlAiTaskRepository implements AiTaskRepositoryInterface
     /**
      * @return AiTask[]
      */
-    public function findRecent(int $limit): array
+    public function findRecent(int $limit, ?string $userId = null): array
     {
         $limit = max(1, min(100, $limit));
-        $statement = $this->pdo->query('SELECT * FROM ai_tasks ORDER BY seq DESC LIMIT ' . $limit);
+        $parameters = [];
+        $where = '';
+
+        if ($userId !== null) {
+            $where = ' WHERE c.user_id = :user_id';
+            $parameters[':user_id'] = $userId;
+        }
+
+        $statement = $this->pdo->prepare(
+            'SELECT t.* FROM ai_tasks t' . $this->ownerJoin($userId) . $where . ' ORDER BY t.seq DESC LIMIT :limit'
+        );
+        $this->bind($statement, $parameters, $limit);
 
         return array_map([$this, 'hydrate'], $statement->fetchAll());
     }
@@ -105,6 +124,29 @@ final class MysqlAiTaskRepository implements AiTaskRepositoryInterface
         $row = $statement->fetch();
 
         return $row === false ? null : $this->hydrate($row);
+    }
+
+    private function ownerJoin(?string $userId): string
+    {
+        if ($userId === null) {
+            return '';
+        }
+
+        return ' INNER JOIN subject_files f ON f.id = t.subject_file_id'
+            . ' INNER JOIN subjects s ON s.id = f.subject_id'
+            . ' INNER JOIN careers c ON c.id = s.career_id';
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     */
+    private function bind(\PDOStatement $statement, array $parameters, int $limit): void
+    {
+        foreach ($parameters as $name => $value) {
+            $statement->bindValue($name, $value);
+        }
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->execute();
     }
 
     /**

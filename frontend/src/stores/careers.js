@@ -6,14 +6,28 @@ export const useCareerStore = defineStore('careers', {
     careers: [],
     detail: null,
     subjects: [],
+    yearGroups: [],
     files: [],
     sections: [],
+    reminders: [],
+    allReminders: [],
+    grades: [],
+    studyCards: [],
     loading: false,
     error: '',
   }),
 
   getters: {
     subjectsCount: (state) => state.subjects.length,
+
+    yearGroupsForCareer: (state) => (careerId) =>
+      state.yearGroups.filter((group) => group.careerId === careerId),
+
+    yearGroupName: (state) => (groupId) =>
+      groupId ? state.yearGroups.find((group) => group.id === groupId)?.name || '' : '',
+
+    subjectsForGroup: (state) => (groupId) =>
+      groupId ? state.subjects.filter((subject) => subject.yearGroupId === groupId) : [],
   },
 
   actions: {
@@ -41,6 +55,13 @@ export const useCareerStore = defineStore('careers', {
       ]
     },
 
+    indexCareerYearGroups(career) {
+      this.yearGroups = [
+        ...this.yearGroups.filter((group) => group.careerId !== career.id),
+        ...(career.yearGroups || []),
+      ]
+    },
+
     async fetchCareers() {
       this.loading = true
       this.clearError()
@@ -62,6 +83,7 @@ export const useCareerStore = defineStore('careers', {
         const { data } = await http.get(`/api/careers/${encodeURIComponent(id)}`)
         this.detail = data
         this.indexCareerSubjects(data)
+        this.indexCareerYearGroups(data)
         return data
       } catch (error) {
         return this.fail(error)
@@ -81,6 +103,12 @@ export const useCareerStore = defineStore('careers', {
         )
         this.subjects = details.flatMap((response, index) =>
           this.decorateSubjects(response.data.subjects || [], this.careers[index]?.name || ''),
+        )
+        this.yearGroups = details.flatMap((response, index) =>
+          (response.data.yearGroups || []).map((group) => ({
+            ...group,
+            careerName: this.careers[index]?.name || '',
+          })),
         )
       } catch (error) {
         return this.fail(error)
@@ -110,7 +138,74 @@ export const useCareerStore = defineStore('careers', {
       await http.delete(`/api/careers/${encodeURIComponent(id)}`)
       this.careers = this.careers.filter((career) => career.id !== id)
       this.subjects = this.subjects.filter((subject) => subject.careerId !== id)
+      this.yearGroups = this.yearGroups.filter((group) => group.careerId !== id)
       if (this.detail?.id === id) this.detail = null
+    },
+
+    async fetchYearGroups(careerId) {
+      const { data } = await http.get(
+        `/api/careers/${encodeURIComponent(careerId)}/year-groups`,
+      )
+      this.indexCareerYearGroups({ id: careerId, yearGroups: data.groups || [] })
+      if (this.detail?.id === careerId) this.detail.yearGroups = data.groups || []
+      return data.groups || []
+    },
+
+    async createYearGroup(careerId, payload) {
+      const { data } = await http.post(
+        `/api/careers/${encodeURIComponent(careerId)}/year-groups`,
+        payload,
+      )
+      this.yearGroups.push({
+        ...data,
+        careerName: this.careers.find((career) => career.id === careerId)?.name || '',
+      })
+      if (this.detail?.id === careerId) {
+        this.detail.yearGroups = [...(this.detail.yearGroups || []), data]
+      }
+      return data
+    },
+
+    async updateYearGroup(careerId, groupId, payload) {
+      const { data } = await http.put(
+        `/api/careers/${encodeURIComponent(careerId)}/year-groups/${encodeURIComponent(groupId)}`,
+        payload,
+      )
+      const index = this.yearGroups.findIndex((group) => group.id === groupId)
+      if (index !== -1) this.yearGroups[index] = { ...this.yearGroups[index], ...data }
+      if (this.detail?.id === careerId) {
+        this.detail.yearGroups = (this.detail.yearGroups || []).map((group) =>
+          group.id === groupId ? data : group,
+        )
+      }
+
+      // Moving subjects is an optional part of renaming a group.
+      if (payload.moveSubjectsTo) {
+        const move = (subject) =>
+          subject.careerId === careerId && subject.yearGroupId === groupId
+            ? { ...subject, yearGroupId: payload.moveSubjectsTo }
+            : subject
+        this.subjects = this.subjects.map(move)
+        if (this.detail?.id === careerId) this.detail.subjects = this.detail.subjects.map(move)
+      }
+
+      return data
+    },
+
+    async deleteYearGroup(careerId, groupId) {
+      await http.delete(
+        `/api/careers/${encodeURIComponent(careerId)}/year-groups/${encodeURIComponent(groupId)}`,
+      )
+      this.yearGroups = this.yearGroups.filter((group) => group.id !== groupId)
+      const ungroup = (subject) =>
+        subject.yearGroupId === groupId ? { ...subject, yearGroupId: null } : subject
+      this.subjects = this.subjects.map(ungroup)
+      if (this.detail?.id === careerId) {
+        this.detail.yearGroups = (this.detail.yearGroups || []).filter(
+          (group) => group.id !== groupId,
+        )
+        this.detail.subjects = this.detail.subjects.map(ungroup)
+      }
     },
 
     async createSubject(careerId, payload) {
@@ -146,6 +241,38 @@ export const useCareerStore = defineStore('careers', {
       if (this.detail?.id === careerId) {
         this.detail.subjects = this.detail.subjects.filter((subject) => subject.id !== subjectId)
       }
+    },
+
+    replaceSubject(subject) {
+      if (!subject) return
+
+      const index = this.subjects.findIndex((item) => item.id === subject.id)
+      if (index !== -1) this.subjects[index] = { ...this.subjects[index], ...subject }
+
+      if (this.detail?.id === subject.careerId) {
+        this.detail.subjects = (this.detail.subjects || []).map((item) =>
+          item.id === subject.id ? { ...item, ...subject } : item,
+        )
+      }
+    },
+
+    async uploadSubjectImage(subjectId, file) {
+      const body = new FormData()
+      body.append('image', file)
+      const { data } = await http.post(
+        `/api/subjects/${encodeURIComponent(subjectId)}/image`,
+        body,
+      )
+      this.replaceSubject(data.subject)
+      return data.subject
+    },
+
+    async deleteSubjectImage(subjectId) {
+      const { data } = await http.delete(
+        `/api/subjects/${encodeURIComponent(subjectId)}/image`,
+      )
+      this.replaceSubject(data.subject)
+      return data.subject
     },
 
     async fetchFiles(subjectId) {
@@ -184,6 +311,119 @@ export const useCareerStore = defineStore('careers', {
         `/api/subjects/${encodeURIComponent(subjectId)}/sections/${encodeURIComponent(sectionId)}`,
       )
       this.sections = this.sections.filter((section) => section.id !== sectionId)
+    },
+
+    async fetchReminders(subjectId) {
+      const { data } = await http.get(`/api/subjects/${encodeURIComponent(subjectId)}/reminders`)
+      this.reminders = data.reminders || []
+      return this.reminders
+    },
+
+    /** Reminders of every subject, decorated for the dashboard event list. */
+    async loadAllReminders() {
+      const groups = await Promise.all(
+        this.subjects.map(async (subject) => {
+          const { data } = await http.get(
+            `/api/subjects/${encodeURIComponent(subject.id)}/reminders`,
+          )
+
+          return (data.reminders || []).map((reminder) => ({
+            ...reminder,
+            subjectId: subject.id,
+            subjectSlug: subject.slug || subject.id,
+            subjectName: subject.name,
+            color: subject.color,
+          }))
+        }),
+      )
+
+      this.allReminders = groups.flat()
+      return this.allReminders
+    },
+
+    async createReminder(subjectId, payload) {
+      const { data } = await http.post(
+        `/api/subjects/${encodeURIComponent(subjectId)}/reminders`,
+        payload,
+      )
+      this.reminders.push(data.reminder)
+      return data.reminder
+    },
+
+    async updateReminder(subjectId, reminderId, payload) {
+      const { data } = await http.put(
+        `/api/subjects/${encodeURIComponent(subjectId)}/reminders/${encodeURIComponent(reminderId)}`,
+        payload,
+      )
+      const index = this.reminders.findIndex((reminder) => reminder.id === reminderId)
+      if (index !== -1) this.reminders[index] = data.reminder
+      return data.reminder
+    },
+
+    async deleteReminder(subjectId, reminderId) {
+      await http.delete(
+        `/api/subjects/${encodeURIComponent(subjectId)}/reminders/${encodeURIComponent(reminderId)}`,
+      )
+      this.reminders = this.reminders.filter((reminder) => reminder.id !== reminderId)
+    },
+
+    async fetchGrades(subjectId) {
+      const { data } = await http.get(`/api/subjects/${encodeURIComponent(subjectId)}/grades`)
+      this.grades = data.grades || []
+      return this.grades
+    },
+
+    async createGrade(subjectId, payload) {
+      const { data } = await http.post(
+        `/api/subjects/${encodeURIComponent(subjectId)}/grades`,
+        payload,
+      )
+      this.grades.push(data.grade)
+      return data.grade
+    },
+
+    async updateGrade(subjectId, gradeId, payload) {
+      const { data } = await http.put(
+        `/api/subjects/${encodeURIComponent(subjectId)}/grades/${encodeURIComponent(gradeId)}`,
+        payload,
+      )
+      const index = this.grades.findIndex((grade) => grade.id === gradeId)
+      if (index !== -1) this.grades[index] = data.grade
+      return data.grade
+    },
+
+    async deleteGrade(subjectId, gradeId) {
+      await http.delete(
+        `/api/subjects/${encodeURIComponent(subjectId)}/grades/${encodeURIComponent(gradeId)}`,
+      )
+      this.grades = this.grades.filter((grade) => grade.id !== gradeId)
+    },
+
+    async fetchStudyCards(subjectId) {
+      const { data } = await http.get(
+        `/api/subjects/${encodeURIComponent(subjectId)}/study-cards`,
+      )
+      this.studyCards = data.cards || []
+      return this.studyCards
+    },
+
+    async generateStudyCards(subjectId, force = false) {
+      const { data } = await http.post(
+        `/api/subjects/${encodeURIComponent(subjectId)}/study-cards/generate`,
+        { force },
+      )
+      this.studyCards = force ? [...(data.cards || [])] : [...this.studyCards, ...(data.cards || [])]
+      return data.generated || 0
+    },
+
+    async reviewStudyCard(subjectId, cardId, result) {
+      const { data } = await http.post(
+        `/api/subjects/${encodeURIComponent(subjectId)}/study-cards/${encodeURIComponent(cardId)}/review`,
+        { result },
+      )
+      const index = this.studyCards.findIndex((card) => card.id === cardId)
+      if (index !== -1) this.studyCards[index] = data.card
+      return data.card
     },
   },
 })

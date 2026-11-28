@@ -17,14 +17,18 @@ interface AiTaskRepositoryInterface
     public function claim(AiTask $task, string $now): bool;
 
     /**
+     * A user id restricts the queue to that user's files. Workers may omit it.
+     *
      * @return AiTask[]
      */
-    public function findPending(int $limit): array;
+    public function findPending(int $limit, ?string $userId = null): array;
 
     /**
+     * A user id restricts the listing to that user's files.
+     *
      * @return AiTask[]
      */
-    public function findRecent(int $limit): array;
+    public function findRecent(int $limit, ?string $userId = null): array;
 
     public function findLatestBySubjectFile(string $subjectFileId): ?AiTask;
 }

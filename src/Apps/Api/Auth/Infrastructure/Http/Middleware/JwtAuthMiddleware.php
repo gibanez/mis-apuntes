@@ -9,6 +9,8 @@ use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\Constraint\ValidAt;
 use Psr\Http\Message\ResponseFactoryInterface;
+use Slim\Interfaces\RouteInterface;
+use Slim\Routing\RouteContext;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -32,6 +34,20 @@ final class JwtAuthMiddleware implements MiddlewareInterface
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $authorization = $request->getHeaderLine('Authorization');
+        $route = $request->getAttribute(RouteContext::ROUTE);
+
+        // Only routes explicitly marked for <img>/<a> downloads may read the
+        // token from the query string. Everything else requires the header.
+        if (
+            ($authorization === '' || stripos($authorization, 'Bearer ') !== 0)
+            && $route instanceof RouteInterface
+            && $route->getArgument('allowQueryToken') === '1'
+        ) {
+            $queryToken = $request->getQueryParams()['token'] ?? '';
+            $authorization = is_string($queryToken) && $queryToken !== ''
+                ? 'Bearer ' . $queryToken
+                : '';
+        }
 
         if ($authorization === '' || stripos($authorization, 'Bearer ') !== 0) {
             return $this->unauthorized('Missing bearer token.');

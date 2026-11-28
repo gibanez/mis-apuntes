@@ -30,7 +30,7 @@ function openEdit(career) {
 }
 
 function openDetail(career) {
-  router.push({ name: 'career-detail', params: { id: career.id } })
+  router.push({ name: 'career-detail', params: { careerSlug: career.slug || career.id } })
 }
 
 async function remove(career) {

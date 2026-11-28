@@ -14,11 +14,15 @@ use Gaby\Apps\Api\Career\Application\ListCareers\ListCareersHandler;
 use Gaby\Apps\Api\Career\Application\ListCareers\ListCareersQuery;
 use Gaby\Apps\Api\Career\Application\ListSubjects\ListSubjectsHandler;
 use Gaby\Apps\Api\Career\Application\ListSubjects\ListSubjectsQuery;
+use Gaby\Apps\Api\Career\Application\Ownership\OwnershipResolver;
+use Gaby\Apps\Api\Career\Application\ListSubjectYearGroups\ListSubjectYearGroupsHandler;
+use Gaby\Apps\Api\Career\Application\ListSubjectYearGroups\ListSubjectYearGroupsQuery;
 use Gaby\Apps\Api\Career\Application\UpdateCareer\UpdateCareerCommand;
 use Gaby\Apps\Api\Career\Application\UpdateCareer\UpdateCareerHandler;
 use Gaby\Apps\Api\Career\Domain\Career;
 use Gaby\Apps\Api\Career\Domain\Exception\CareerNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Subject;
+use Gaby\Apps\Api\Career\Domain\SubjectYearGroup;
 use Gaby\Shared\Http\JsonResponseTrait;
 use Gaby\Shared\Http\RequestInputTrait;
 use InvalidArgumentException;
@@ -48,13 +52,21 @@ final class CareerController
     /** @var ListSubjectsHandler */
     private $listSubjects;
 
+    /** @var ListSubjectYearGroupsHandler */
+    private $listGroups;
+
+    /** @var OwnershipResolver */
+    private $ownership;
+
     public function __construct(
         CreateCareerHandler $createCareer,
         ListCareersHandler $listCareers,
         GetCareerHandler $getCareer,
         UpdateCareerHandler $updateCareer,
         DeleteCareerHandler $deleteCareer,
-        ListSubjectsHandler $listSubjects
+        ListSubjectsHandler $listSubjects,
+        ListSubjectYearGroupsHandler $listGroups,
+        OwnershipResolver $ownership
     ) {
         $this->createCareer = $createCareer;
         $this->listCareers = $listCareers;
@@ -62,11 +74,13 @@ final class CareerController
         $this->updateCareer = $updateCareer;
         $this->deleteCareer = $deleteCareer;
         $this->listSubjects = $listSubjects;
+        $this->listGroups = $listGroups;
+        $this->ownership = $ownership;
     }
 
     public function list(Request $request, Response $response): Response
     {
-        $careers = $this->listCareers->handle(new ListCareersQuery());
+        $careers = $this->listCareers->handle(new ListCareersQuery($this->userId($request)));
 
         return $this->json($response, [
             'careers' => array_map(function (Career $career): array {
@@ -77,16 +91,19 @@ final class CareerController
 
     public function show(Request $request, Response $response, array $args): Response
     {
-        $id = (string) $args['id'];
-
         try {
+            $id = $this->ownership->career($this->userId($request), (string) $args['id'])->id();
             $career = $this->getCareer->handle(new GetCareerQuery($id));
             $subjects = $this->listSubjects->handle(new ListSubjectsQuery($id));
+            $groups = $this->listGroups->handle(new ListSubjectYearGroupsQuery($id));
         } catch (CareerNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
         }
 
         $payload = $career->toArray();
+        $payload['yearGroups'] = array_map(function (SubjectYearGroup $group): array {
+            return $group->toArray();
+        }, $groups);
         $payload['subjects'] = array_map(function (Subject $subject): array {
             return $subject->toArray();
         }, $subjects);
@@ -103,7 +120,8 @@ final class CareerController
                 $this->requireString($data, 'name'),
                 $this->optionalString($data, 'description'),
                 $this->optionalInt($data, 'durationSemesters', 1),
-                $this->normalizeStatus(isset($data['status']) ? (string) $data['status'] : '')
+                $this->normalizeStatus(isset($data['status']) ? (string) $data['status'] : ''),
+                $this->userId($request)
             );
         } catch (InvalidArgumentException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 422);
@@ -118,7 +136,7 @@ final class CareerController
 
         try {
             $command = new UpdateCareerCommand(
-                (string) $args['id'],
+                $this->ownership->career($this->userId($request), (string) $args['id'])->id(),
                 $this->requireString($data, 'name'),
                 $this->optionalString($data, 'description'),
                 $this->optionalInt($data, 'durationSemesters', 1),
@@ -137,12 +155,18 @@ final class CareerController
     public function delete(Request $request, Response $response, array $args): Response
     {
         try {
-            $this->deleteCareer->handle(new DeleteCareerCommand((string) $args['id']));
+            $careerId = $this->ownership->career($this->userId($request), (string) $args['id'])->id();
+            $this->deleteCareer->handle(new DeleteCareerCommand($careerId));
         } catch (CareerNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
         }
 
         return $response->withStatus(204);
+    }
+
+    private function userId(Request $request): string
+    {
+        return (string) $request->getAttribute('userId');
     }
 
     private function normalizeStatus(string $status): string

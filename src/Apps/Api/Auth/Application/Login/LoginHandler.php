@@ -39,11 +39,6 @@ final class LoginHandler
 
         $token = $this->tokens->generate($user->id(), $user->email());
 
-        return new LoginResult($token, [
-            'id' => $user->id(),
-            'name' => $user->name(),
-            'email' => $user->email(),
-            'provider' => $user->provider(),
-        ]);
+        return new LoginResult($token, $user->toArray());
     }
 }

@@ -21,6 +21,8 @@ final class ListCareersHandler
      */
     public function handle(ListCareersQuery $query): array
     {
-        return $this->careers->findAll();
+        return $query->userId === null
+            ? $this->careers->findAll()
+            : $this->careers->findAllForUser($query->userId);
     }
 }

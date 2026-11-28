@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gaby\Apps\Api\Career\Application\CreateSubjectSection;
 
 use Gaby\Apps\Api\Career\Application\SubjectSectionInput;
+use Gaby\Apps\Api\Career\Domain\Slug;
 use Gaby\Apps\Api\Career\Domain\SubjectSection;
 use Gaby\Apps\Api\Career\Domain\SubjectSectionRepositoryInterface;
 use Gaby\Shared\Domain\TransactionManagerInterface;
@@ -39,11 +40,16 @@ final class CreateSubjectSectionHandler
                 $command->noteRows
             );
 
+            $slug = Slug::unique($command->title, function (string $candidate) use ($command): bool {
+                return $this->sections->existsBySlugForSubject($candidate, $command->subjectId);
+            });
+
             $section = SubjectSection::create(
                 $command->subjectId,
                 $command->title,
                 $fileIds,
-                $noteRows
+                $noteRows,
+                $slug
             );
 
             $this->sections->save($section);

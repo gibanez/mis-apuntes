@@ -9,8 +9,12 @@ final class ListSubjectFilesQuery
     /** @var string|null */
     public $subjectId;
 
-    public function __construct(?string $subjectId = null)
+    /** @var string|null */
+    public $userId;
+
+    public function __construct(?string $subjectId = null, ?string $userId = null)
     {
         $this->subjectId = $subjectId;
+        $this->userId = $userId;
     }
 }

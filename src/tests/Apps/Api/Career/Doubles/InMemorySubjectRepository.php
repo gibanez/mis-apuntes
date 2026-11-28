@@ -17,6 +17,47 @@ final class InMemorySubjectRepository implements SubjectRepositoryInterface
         return isset($this->subjects[$id]) ? clone $this->subjects[$id] : null;
     }
 
+    public function findByIdOrSlug(string $idOrSlug): ?Subject
+    {
+        $found = $this->findById($idOrSlug);
+        if ($found !== null) {
+            return $found;
+        }
+
+        foreach ($this->subjects as $subject) {
+            if ($subject->slug() === $idOrSlug) {
+                return clone $subject;
+            }
+        }
+
+        return null;
+    }
+
+    public function existsBySlug(string $slug, ?string $excludeId = null): bool
+    {
+        foreach ($this->subjects as $subject) {
+            if ($subject->slug() === $slug && $subject->id() !== $excludeId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function existsBySlugForCareer(string $slug, string $careerId, ?string $excludeId = null): bool
+    {
+        foreach ($this->subjects as $subject) {
+            if ($subject->slug() === $slug
+                && $subject->careerId() === $careerId
+                && $subject->id() !== $excludeId
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @return Subject[]
      */

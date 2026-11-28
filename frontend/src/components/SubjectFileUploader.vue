@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import http from '../api/http'
+import http, { mediaUrl } from '../api/http'
 import MarkdownView from './MarkdownView.vue'
 import { markdownLabel, markdownTagType } from '../utils/fileStatus'
 
@@ -286,7 +286,7 @@ onUnmounted(stopPolling)
       <li v-for="file in sortedFiles" :key="file.id" class="uploaded-file">
         <div class="uploaded-file-main">
           <el-icon><Document /></el-icon>
-          <a :href="file.url" target="_blank" rel="noopener">{{ file.originalName }}</a>
+          <a :href="mediaUrl(file.url)" target="_blank" rel="noopener">{{ file.originalName }}</a>
           <span class="empty-hint">{{ formatSize(file.sizeBytes) }}</span>
           <el-tag v-if="markdownLabel(file.aiMarkdownStatus)" size="small" :type="markdownTagType(file.aiMarkdownStatus)">
             {{ markdownLabel(file.aiMarkdownStatus) }}

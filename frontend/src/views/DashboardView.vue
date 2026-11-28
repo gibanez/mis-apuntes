@@ -1,59 +1,105 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { useAuthStore } from '../stores/auth'
 import { useCareerStore } from '../stores/careers'
 import SubjectFileUploader from '../components/SubjectFileUploader.vue'
 import { buildWeeklySchedule } from '../utils/weeklySchedule'
+import {
+  reminderDateBadge,
+  reminderTypeLabel,
+  reminderTypeTag,
+  upcomingReminders,
+} from '../utils/reminders'
+import { subjectColorStyle } from '../utils/subjectColor'
 
-const auth = useAuthStore()
 const store = useCareerStore()
 const router = useRouter()
 
+const eventsLoading = ref(false)
+
 const recentSubjects = computed(() => store.subjects.slice(0, 5))
-const activeSubjectsCount = computed(
-  () => store.subjects.filter((subject) => subject.status === 'active').length,
-)
-const weeklySchedule = computed(() => buildWeeklySchedule(store.subjects))
+const weeklySchedule = computed(() => buildWeeklySchedule(store.subjects, { mergeBySubject: true }))
 const hasSchedule = computed(() => weeklySchedule.value.some((day) => day.blocks.length > 0))
 const scheduledSubjectsCount = computed(
   () => store.subjects.filter((subject) => (subject.schedules || []).length > 0).length,
 )
+const upcomingEvents = computed(() => upcomingReminders(store.allReminders, 5))
 
 onMounted(async () => {
   try {
     await store.loadOverview()
+    eventsLoading.value = true
+    await store.loadAllReminders()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo cargar el resumen.')
+    ElMessage.error(error instanceof Error ? error.message : 'No se pudo cargar el dashboard.')
+  } finally {
+    eventsLoading.value = false
   }
 })
+
+function openSubject(subjectSlug) {
+  router.push({ name: 'subject-detail', params: { subjectSlug } })
+}
 </script>
 
 <template>
   <div>
     <div class="page-toolbar">
       <div>
-        <h1>Hola, {{ auth.displayName }}</h1>
-        <p>Cargá apuntes y seguí tus materias desde acá.</p>
+        <h1>Dashboard</h1>
+        <p>Próximos eventos, horario semanal y carga de apuntes.</p>
       </div>
-      <el-button type="primary" @click="router.push({ name: 'subjects' })">Ir a mis materias</el-button>
+      <el-button type="primary" @click="router.push({ name: 'subjects' })">
+        Ir a mis materias
+      </el-button>
     </div>
 
-    <div class="dashboard-grid" v-loading="store.loading">
-      <el-card class="stat-card">
-        <div class="stat-value">{{ store.subjectsCount }}</div>
-        <div class="stat-label">Materias</div>
-      </el-card>
-      <el-card class="stat-card">
-        <div class="stat-value">{{ activeSubjectsCount }}</div>
-        <div class="stat-label">Materias activas</div>
-      </el-card>
-      <el-card class="stat-card">
-        <div class="stat-value">{{ store.careers.length }}</div>
-        <div class="stat-label">Carreras</div>
-      </el-card>
-    </div>
+    <el-card class="events-card" v-loading="eventsLoading">
+      <template #header>
+        <div class="page-toolbar" style="margin-bottom: 0">
+          <span>Próximos eventos</span>
+          <span class="empty-hint">Próximos 5 días hábiles (lunes a viernes)</span>
+        </div>
+      </template>
+
+      <div v-if="upcomingEvents.length" class="event-list">
+        <article
+          v-for="event in upcomingEvents"
+          :key="event.id"
+          class="event-item subject-color-accent"
+          :style="subjectColorStyle(event)"
+          role="button"
+          tabindex="0"
+          @click="openSubject(event.subjectSlug || event.subjectId)"
+          @keydown.enter.prevent="openSubject(event.subjectSlug || event.subjectId)"
+        >
+          <div class="event-date">
+            <strong>{{ reminderDateBadge(event).day }}</strong>
+            <span>{{ reminderDateBadge(event).month }}</span>
+            <small>{{ reminderDateBadge(event).weekday }}</small>
+          </div>
+
+          <div class="event-main">
+            <div class="event-title-line">
+              <span class="subject-color-dot" aria-hidden="true"></span>
+              <strong>{{ event.title }}</strong>
+            </div>
+            <div class="event-meta">
+              <el-tag :type="reminderTypeTag(event.type)" size="small">
+                {{ reminderTypeLabel(event.type) }}
+              </el-tag>
+              <span>{{ event.subjectName }}</span>
+              <span v-if="event.dueTime">{{ event.dueTime }}</span>
+              <span v-if="event.evaluable && event.grade" class="event-grade">
+                Nota: {{ event.grade }}
+              </span>
+            </div>
+          </div>
+        </article>
+      </div>
+      <el-empty v-else description="No hay eventos en los próximos 5 días hábiles." />
+    </el-card>
 
     <el-card class="schedule-card">
       <template #header>
@@ -72,7 +118,12 @@ onMounted(async () => {
         >
           <div class="schedule-day-header">{{ day.label }}</div>
           <div v-if="day.blocks.length === 0" class="schedule-empty">—</div>
-          <div v-for="block in day.blocks" :key="block.id" class="schedule-block">
+          <div
+            v-for="block in day.blocks"
+            :key="block.id"
+            class="schedule-block subject-color-accent"
+            :style="subjectColorStyle(block)"
+          >
             <strong>{{ block.subjectName }}</strong>
             <span>{{ block.startTime }} – {{ block.endTime }}</span>
           </div>
@@ -99,15 +150,19 @@ onMounted(async () => {
         <article
           v-for="subject in recentSubjects"
           :key="subject.id"
-          class="subject-card subject-card-link"
+          class="subject-card subject-card-link subject-color-accent"
+          :style="subjectColorStyle(subject)"
           role="button"
           tabindex="0"
-          @click="router.push({ name: 'subject-detail', params: { id: subject.id } })"
-          @keydown.enter.prevent="router.push({ name: 'subject-detail', params: { id: subject.id } })"
+          @click="openSubject(subject.id)"
+          @keydown.enter.prevent="openSubject(subject.id)"
         >
           <header class="subject-card-header">
             <div>
-              <h3>{{ subject.name }}</h3>
+              <div class="subject-title-line">
+                <span class="subject-color-dot" aria-hidden="true"></span>
+                <h3>{{ subject.name }}</h3>
+              </div>
               <p>{{ subject.careerName || 'Sin carrera' }}</p>
             </div>
             <el-tag :type="subject.status === 'active' ? 'success' : 'info'" size="small">

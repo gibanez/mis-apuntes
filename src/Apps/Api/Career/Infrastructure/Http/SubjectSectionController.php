@@ -12,10 +12,12 @@ use Gaby\Apps\Api\Career\Application\ListSubjectSections\ListSubjectSectionsHand
 use Gaby\Apps\Api\Career\Application\ListSubjectSections\ListSubjectSectionsQuery;
 use Gaby\Apps\Api\Career\Application\UpdateSubjectSection\UpdateSubjectSectionCommand;
 use Gaby\Apps\Api\Career\Application\UpdateSubjectSection\UpdateSubjectSectionHandler;
+use Gaby\Apps\Api\Career\Application\Ownership\OwnershipResolver;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectFileNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
 use Gaby\Apps\Api\Career\Domain\SubjectSection;
+use Gaby\Apps\Api\Career\Domain\SubjectSectionRepositoryInterface;
 use Gaby\Shared\Http\JsonResponseTrait;
 use Gaby\Shared\Http\RequestInputTrait;
 use InvalidArgumentException;
@@ -39,22 +41,32 @@ final class SubjectSectionController
     /** @var DeleteSubjectSectionHandler */
     private $delete;
 
+    /** @var SubjectSectionRepositoryInterface */
+    private $sections;
+
+    /** @var OwnershipResolver */
+    private $ownership;
+
     public function __construct(
         CreateSubjectSectionHandler $create,
         ListSubjectSectionsHandler $list,
         UpdateSubjectSectionHandler $update,
-        DeleteSubjectSectionHandler $delete
+        DeleteSubjectSectionHandler $delete,
+        SubjectSectionRepositoryInterface $sections,
+        OwnershipResolver $ownership
     ) {
         $this->create = $create;
         $this->list = $list;
         $this->update = $update;
         $this->delete = $delete;
+        $this->sections = $sections;
+        $this->ownership = $ownership;
     }
 
     public function list(Request $request, Response $response, array $args): Response
     {
         try {
-            $sections = $this->list->handle(new ListSubjectSectionsQuery((string) $args['subjectId']));
+            $sections = $this->list->handle(new ListSubjectSectionsQuery($this->resolveSubjectId($this->userId($request), (string) $args['subjectId'])));
         } catch (SubjectNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
         }
@@ -71,7 +83,7 @@ final class SubjectSectionController
         try {
             $data = $this->body($request);
             $section = $this->create->handle(new CreateSubjectSectionCommand(
-                (string) $args['subjectId'],
+                $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']),
                 $this->requireString($data, 'title'),
                 $this->readFileIds($data),
                 $this->readNotes($data)
@@ -89,9 +101,10 @@ final class SubjectSectionController
     {
         try {
             $data = $this->body($request);
+            $subjectId = $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']);
             $section = $this->update->handle(new UpdateSubjectSectionCommand(
-                (string) $args['subjectId'],
-                (string) $args['sectionId'],
+                $subjectId,
+                $this->resolveSectionId($this->userId($request), $subjectId, (string) $args['sectionId']),
                 $this->requireString($data, 'title'),
                 $this->readFileIds($data),
                 $this->readNotes($data)
@@ -112,15 +125,31 @@ final class SubjectSectionController
     public function delete(Request $request, Response $response, array $args): Response
     {
         try {
+            $subjectId = $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']);
             $this->delete->handle(new DeleteSubjectSectionCommand(
-                (string) $args['subjectId'],
-                (string) $args['sectionId']
+                $subjectId,
+                $this->resolveSectionId($this->userId($request), $subjectId, (string) $args['sectionId'])
             ));
-        } catch (SubjectSectionNotFoundException $error) {
+        } catch (SubjectNotFoundException | SubjectSectionNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
         }
 
         return $response->withStatus(204);
+    }
+
+    private function userId(Request $request): string
+    {
+        return (string) $request->getAttribute('userId');
+    }
+
+    private function resolveSubjectId(string $userId, string $idOrSlug): string
+    {
+        return $this->ownership->subject($userId, $idOrSlug)->id();
+    }
+
+    private function resolveSectionId(string $userId, string $subjectId, string $idOrSlug): string
+    {
+        return $this->ownership->section($userId, $subjectId, $idOrSlug)->id();
     }
 
     /**

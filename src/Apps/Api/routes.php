@@ -23,4 +23,5 @@ $app->group('/api', function (RouteCollectorProxy $group): void {
     require __DIR__ . '/Inquiry/Infrastructure/routes.php';
     require __DIR__ . '/Career/Infrastructure/routes.php';
     require __DIR__ . '/Ai/Infrastructure/routes.php';
+    require __DIR__ . '/Search/Infrastructure/routes.php';
 });

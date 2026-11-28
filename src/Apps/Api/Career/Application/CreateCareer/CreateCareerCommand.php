@@ -18,15 +18,20 @@ final class CreateCareerCommand
     /** @var string */
     public $status;
 
+    /** @var string */
+    public $userId;
+
     public function __construct(
         string $name,
         ?string $description,
         ?int $durationSemesters,
-        string $status
+        string $status,
+        string $userId = 'user-1'
     ) {
         $this->name = $name;
         $this->description = $description;
         $this->durationSemesters = $durationSemesters;
         $this->status = $status;
+        $this->userId = $userId;
     }
 }

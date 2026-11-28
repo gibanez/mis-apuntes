@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useCareerStore } from '../stores/careers'
 import SubjectFormDialog from '../components/SubjectFormDialog.vue'
+import SubjectAvatar from '../components/SubjectAvatar.vue'
+import { subjectColorStyle } from '../utils/subjectColor'
 
 const store = useCareerStore()
 const router = useRouter()
@@ -38,7 +40,7 @@ function openCreate() {
 }
 
 function openSubject(subject) {
-  router.push({ name: 'subject-detail', params: { id: subject.id } })
+  router.push({ name: 'subject-detail', params: { subjectSlug: subject.slug || subject.id } })
 }
 </script>
 
@@ -56,46 +58,58 @@ function openSubject(subject) {
       <el-button type="primary" @click="openCreate">Nueva materia</el-button>
     </div>
 
-    <el-card v-loading="store.loading">
+    <div v-loading="store.loading">
       <template v-if="store.careers.length === 0">
-        <el-empty description="Todavía no hay carreras. Creá una para empezar a cargar materias.">
-          <el-button type="primary" @click="router.push({ name: 'careers' })">
-            Ir a Carreras
-          </el-button>
-        </el-empty>
+        <el-card class="subjects-empty">
+          <el-empty description="Todavía no hay carreras. Creá una para empezar a cargar materias.">
+            <el-button type="primary" @click="router.push({ name: 'careers' })">
+              Ir a Carreras
+            </el-button>
+          </el-empty>
+        </el-card>
       </template>
 
-      <div v-else-if="store.subjects.length" class="subject-cards only-cards">
-        <article
+      <div v-else-if="store.subjects.length" class="subject-cards">
+        <el-card
           v-for="subject in store.subjects"
           :key="subject.id"
-          class="subject-card subject-card-link"
+          class="materia-card subject-color-accent subject-card-link"
+          :style="subjectColorStyle(subject)"
+          shadow="hover"
           role="button"
           tabindex="0"
           @click="openSubject(subject)"
           @keydown.enter.prevent="openSubject(subject)"
         >
-          <header class="subject-card-header">
-            <div>
-              <h3>{{ subject.name }}</h3>
-              <p>{{ subject.careerName || 'Sin carrera' }}</p>
+          <template #header>
+            <div class="materia-header">
+              <SubjectAvatar :subject="subject" size="medium" />
+              <div class="materia-header-text">
+                <h3 class="materia-titulo">{{ subject.name }}</h3>
+                <span class="materia-subtitulo">{{ subject.careerName || 'Sin carrera' }}</span>
+              </div>
+              <el-tag :type="subject.status === 'active' ? 'success' : 'info'" size="small">
+                {{ subject.status === 'active' ? 'Activa' : 'Inactiva' }}
+              </el-tag>
             </div>
-            <el-tag :type="subject.status === 'active' ? 'success' : 'info'" size="small">
-              {{ subject.status === 'active' ? 'Activa' : 'Inactiva' }}
-            </el-tag>
-          </header>
+          </template>
 
-          <div class="subject-card-section">
-            <span class="subject-card-label">Profesor/a</span>
-            <div>{{ subject.teacherName || 'Sin docente cargado' }}</div>
-          </div>
+          <p class="materia-descripcion">{{ subject.description || 'Sin descripción cargada.' }}</p>
 
-          <span class="subject-card-open">Ver detalle →</span>
-        </article>
+          <template #footer>
+            <div class="materia-footer">
+              <el-button type="primary" @click.stop="openSubject(subject)">
+                Ir a la materia
+              </el-button>
+            </div>
+          </template>
+        </el-card>
       </div>
 
-      <el-empty v-else description="Todavía no hay materias. Cargá la primera." />
-    </el-card>
+      <el-card v-else class="subjects-empty">
+        <el-empty description="Todavía no hay materias. Cargá la primera." />
+      </el-card>
+    </div>
 
     <SubjectFormDialog
       v-model="dialogVisible"
@@ -106,3 +120,66 @@ function openSubject(subject) {
     />
   </div>
 </template>
+
+<style scoped>
+.materia-card {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.materia-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.materia-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.materia-titulo {
+  margin: 0;
+  color: var(--el-text-color-primary);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.materia-subtitulo {
+  display: block;
+  margin-top: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.materia-descripcion {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--el-text-color-regular);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.materia-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.subjects-empty {
+  border-radius: 12px;
+}
+
+@media (max-width: 480px) {
+  .materia-header {
+    gap: 10px;
+  }
+
+  .materia-header :deep(.el-tag) {
+    flex-shrink: 0;
+  }
+}
+</style>

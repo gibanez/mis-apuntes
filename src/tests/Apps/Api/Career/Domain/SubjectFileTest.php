@@ -9,7 +9,9 @@ test('genera un id y expone una url publica', function (): void {
 
     expect($file->id())->toMatch('/^[0-9a-f-]{36}$/');
     expect($file->originalName())->toBe('apunte.pdf');
-    expect($file->toArray()['url'])->toBe('/media/subjects/subject-1/abc.pdf');
+    expect($file->toArray()['url'])->toBe(
+        '/api/subjects/subject-1/files/' . $file->id() . '/download'
+    );
 });
 
 test('mapea los mime types permitidos a extensiones', function (): void {

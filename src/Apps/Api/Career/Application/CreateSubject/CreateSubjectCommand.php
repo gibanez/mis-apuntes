@@ -11,6 +11,9 @@ final class CreateSubjectCommand
     /** @var string */
     public $careerId;
 
+    /** @var string|null */
+    public $yearGroupId;
+
     /** @var string */
     public $name;
 
@@ -35,11 +38,20 @@ final class CreateSubjectCommand
     /** @var string|null */
     public $teacherPhone;
 
+    /** @var string|null */
+    public $teacherEmail;
+
     /** @var array<int, array<string, mixed>> */
     public $schedules;
 
     /** @var string */
     public $kind;
+
+    /** @var string|null */
+    public $color;
+
+    /** @var string|null */
+    public $icon;
 
     /**
      * @param array<int, array<string, mixed>> $schedules
@@ -55,9 +67,14 @@ final class CreateSubjectCommand
         ?string $teacherName = null,
         ?string $teacherPhone = null,
         array $schedules = [],
-        string $kind = Subject::KIND_REGULAR
+        string $kind = Subject::KIND_REGULAR,
+        ?string $color = null,
+        ?string $yearGroupId = null,
+        ?string $teacherEmail = null,
+        ?string $icon = null
     ) {
         $this->careerId = $careerId;
+        $this->yearGroupId = $yearGroupId;
         $this->name = $name;
         $this->description = $description;
         $this->semester = $semester;
@@ -66,7 +83,10 @@ final class CreateSubjectCommand
         $this->status = $status;
         $this->teacherName = $teacherName;
         $this->teacherPhone = $teacherPhone;
+        $this->teacherEmail = $teacherEmail;
         $this->schedules = $schedules;
         $this->kind = $kind;
+        $this->color = $color;
+        $this->icon = $icon;
     }
 }

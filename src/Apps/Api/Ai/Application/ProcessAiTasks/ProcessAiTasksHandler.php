@@ -51,7 +51,7 @@ final class ProcessAiTasksHandler
     {
         $summary = ['processed' => 0, 'succeeded' => 0, 'failed' => 0];
 
-        foreach ($this->tasks->findPending($command->limit) as $task) {
+        foreach ($this->tasks->findPending($command->limit, $command->userId) as $task) {
             if ($task->type() !== AiTask::TYPE_FILE_MARKDOWN) {
                 continue;
             }

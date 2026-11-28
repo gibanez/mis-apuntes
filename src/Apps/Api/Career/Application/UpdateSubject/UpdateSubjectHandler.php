@@ -7,8 +7,10 @@ namespace Gaby\Apps\Api\Career\Application\UpdateSubject;
 use Gaby\Apps\Api\Career\Domain\CareerRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\Exception\CareerNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
+use Gaby\Apps\Api\Career\Domain\Exception\SubjectYearGroupNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Apps\Api\Career\Domain\SubjectRepositoryInterface;
+use Gaby\Apps\Api\Career\Domain\SubjectYearGroupRepositoryInterface;
 use Gaby\Shared\Domain\TransactionManagerInterface;
 
 final class UpdateSubjectHandler
@@ -19,16 +21,21 @@ final class UpdateSubjectHandler
     /** @var SubjectRepositoryInterface */
     private $subjects;
 
+    /** @var SubjectYearGroupRepositoryInterface */
+    private $groups;
+
     /** @var TransactionManagerInterface */
     private $transactions;
 
     public function __construct(
         CareerRepositoryInterface $careers,
         SubjectRepositoryInterface $subjects,
-        TransactionManagerInterface $transactions
+        TransactionManagerInterface $transactions,
+        SubjectYearGroupRepositoryInterface $groups
     ) {
         $this->careers = $careers;
         $this->subjects = $subjects;
+        $this->groups = $groups;
         $this->transactions = $transactions;
     }
 
@@ -44,6 +51,17 @@ final class UpdateSubjectHandler
             throw SubjectNotFoundException::withIdForCareer($command->subjectId, $command->careerId);
         }
 
+        if ($command->yearGroupId !== null) {
+            $group = $this->groups->findById($command->yearGroupId);
+
+            if ($group === null || $group->careerId() !== $command->careerId) {
+                throw SubjectYearGroupNotFoundException::withIdForCareer(
+                    $command->yearGroupId,
+                    $command->careerId
+                );
+            }
+        }
+
         $subject->updateDetails(
             $command->name,
             $command->description,
@@ -54,7 +72,12 @@ final class UpdateSubjectHandler
             $command->teacherName,
             $command->teacherPhone,
             $command->schedules,
-            $command->kind
+            $command->kind,
+            $command->color,
+            $command->yearGroupId,
+            $command->teacherEmail,
+            $command->icon,
+            $command->clearIcon
         );
 
         $this->transactions->transactional(function () use ($subject): void {

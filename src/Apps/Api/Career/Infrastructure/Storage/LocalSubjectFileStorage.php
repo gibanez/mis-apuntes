@@ -35,7 +35,7 @@ final class LocalSubjectFileStorage implements SubjectFileStorageInterface
         }
 
         $relativePath = 'media/subjects/' . $subjectId . '/' . bin2hex(random_bytes(16)) . '.' . $extension;
-        $absolutePath = Env::rootPath() . '/public/' . $relativePath;
+        $absolutePath = Env::rootPath() . '/storage/' . $relativePath;
         $directory = dirname($absolutePath);
 
         if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
@@ -70,6 +70,6 @@ final class LocalSubjectFileStorage implements SubjectFileStorageInterface
             throw new InvalidArgumentException('Invalid file path.');
         }
 
-        return Env::rootPath() . '/public/' . $path;
+        return Env::rootPath() . '/storage/' . $path;
     }
 }

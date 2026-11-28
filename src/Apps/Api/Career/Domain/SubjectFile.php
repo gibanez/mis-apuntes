@@ -155,6 +155,12 @@ final class SubjectFile
         return isset(self::MIME_EXTENSIONS[$mime]) ? self::MIME_EXTENSIONS[$mime] : '';
     }
 
+    public static function isImageMime(string $mimeType): bool
+    {
+        return strpos(strtolower(trim($mimeType)), 'image/') === 0
+            && self::extensionForMime($mimeType) !== '';
+    }
+
     public function id(): string
     {
         return $this->id;
@@ -228,6 +234,11 @@ final class SubjectFile
         return $this->subjectId === $subjectId;
     }
 
+    public function isImage(): bool
+    {
+        return strpos(strtolower($this->mimeType), 'image/') === 0;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -237,7 +248,7 @@ final class SubjectFile
             'id' => $this->id,
             'subjectId' => $this->subjectId,
             'originalName' => $this->originalName,
-            'url' => '/' . ltrim($this->path, '/'),
+            'url' => '/api/subjects/' . $this->subjectId . '/files/' . $this->id . '/download',
             'mimeType' => $this->mimeType,
             'sizeBytes' => $this->sizeBytes,
             'ocrText' => $this->ocrText,

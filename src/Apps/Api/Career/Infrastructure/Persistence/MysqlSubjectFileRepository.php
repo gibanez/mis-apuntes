@@ -27,6 +27,20 @@ final class MysqlSubjectFileRepository implements SubjectFileRepositoryInterface
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function findByIdForUser(string $id, string $userId): ?SubjectFile
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT f.* FROM subject_files f
+                JOIN subjects s ON s.id = f.subject_id
+                JOIN careers c ON c.id = s.career_id
+             WHERE f.id = :id AND c.user_id = :user_id'
+        );
+        $statement->execute(['id' => $id, 'user_id' => $userId]);
+        $row = $statement->fetch();
+
+        return $row === false ? null : $this->hydrate($row);
+    }
+
     /**
      * @return SubjectFile[]
      */
@@ -46,6 +60,23 @@ final class MysqlSubjectFileRepository implements SubjectFileRepositoryInterface
     public function findAll(): array
     {
         $statement = $this->pdo->query('SELECT * FROM subject_files ORDER BY seq ASC');
+
+        return array_map([$this, 'hydrate'], $statement->fetchAll());
+    }
+
+    /**
+     * @return SubjectFile[]
+     */
+    public function findAllForUser(string $userId): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT f.* FROM subject_files f
+                JOIN subjects s ON s.id = f.subject_id
+                JOIN careers c ON c.id = s.career_id
+             WHERE c.user_id = :user_id
+             ORDER BY f.seq ASC'
+        );
+        $statement->execute(['user_id' => $userId]);
 
         return array_map([$this, 'hydrate'], $statement->fetchAll());
     }

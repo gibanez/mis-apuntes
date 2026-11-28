@@ -10,6 +10,7 @@ use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectSection;
+use Gaby\Apps\Api\Career\Domain\SubjectSectionNote;
 use Gaby\Apps\Api\Career\Domain\SubjectSectionRepositoryInterface;
 use Gaby\Apps\Api\Ai\Domain\AiResponderInterface;
 
@@ -81,6 +82,8 @@ final class AskHandler
             . 'Respondé siempre en español, de forma clara y concisa. '
             . 'Si recibís contexto de una materia, usalo como fuente principal y citá las secciones o archivos cuando sea útil. '
             . 'Si se indica una sección seleccionada, priorizala sin ignorar el resto de los apuntes. '
+            . 'Si el estudiante menciona una nota por su título, buscá ese título en el índice de notas del contexto y usá únicamente el contenido de esa nota, citando textualmente la frase o oración que te pida. '
+            . 'No confundas una nota con el contenido de los archivos. '
             . 'Si el contexto contiene preguntas de estudio, resumí los temas que cubren en vez de decir que no está. '
             . 'Si la respuesta no surge de ese contexto, decí explícitamente que no está en los apuntes. '
             . 'No inventes datos, fechas ni contenidos.';
@@ -110,11 +113,31 @@ final class AskHandler
             $lines[] = 'Docente: ' . $this->truncate((string) $subject->teacherName());
         }
 
-        $lines[] = "\nApuntes (todas las secciones y notas):";
         $sections = $this->sections->findAllBySubject($subject->id());
+
+        $lines[] = "\nApuntes (todas las secciones y notas):";
 
         if (count($sections) === 0) {
             $lines[] = '(sin secciones)';
+        }
+
+        $noteIndex = [];
+
+        foreach ($sections as $section) {
+            foreach ($section->notes() as $note) {
+                $noteIndex[] = '- "' . $this->noteLabel($note) . '" (sección: '
+                    . $this->truncate($section->title(), 190) . ')';
+            }
+        }
+
+        if (count($noteIndex) > 0) {
+            $lines[] = 'Índice de notas por título:';
+
+            foreach ($noteIndex as $entry) {
+                $lines[] = $entry;
+            }
+
+            $lines[] = '';
         }
 
         foreach ($sections as $section) {
@@ -127,12 +150,8 @@ final class AskHandler
             $lines[] = $label;
 
             foreach ($section->notes() as $note) {
-                $noteTitle = $note->title();
-                $noteLabel = $noteTitle !== null && trim($noteTitle) !== ''
-                    ? $this->truncate($noteTitle, 190)
-                    : 'Nota';
-                $lines[] = '  * ' . $noteLabel . ': '
-                    . $this->truncate($note->content(), self::MAX_NOTE_CHARS);
+                $lines[] = '  * Nota "' . $this->noteLabel($note) . '":';
+                $lines[] = '    ' . $this->truncate($note->content(), self::MAX_NOTE_CHARS);
             }
         }
 
@@ -190,6 +209,15 @@ final class AskHandler
         }
 
         return $this->limit(implode("\n", $lines), self::MAX_CONTEXT_CHARS);
+    }
+
+    private function noteLabel(SubjectSectionNote $note): string
+    {
+        $title = $note->title();
+
+        return $title !== null && trim($title) !== ''
+            ? $this->truncate($title, 190)
+            : 'Nota sin título';
     }
 
     private function limit(string $text, int $max): string

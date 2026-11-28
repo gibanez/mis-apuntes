@@ -31,7 +31,9 @@ final class ListSubjectFilesHandler
     public function handle(ListSubjectFilesQuery $query): array
     {
         if ($query->subjectId === null) {
-            return $this->files->findAll();
+            return $query->userId === null
+                ? $this->files->findAll()
+                : $this->files->findAllForUser($query->userId);
         }
 
         if ($this->subjects->findById($query->subjectId) === null) {
