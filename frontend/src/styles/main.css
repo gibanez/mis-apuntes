@@ -1093,6 +1093,12 @@ body,
   padding-bottom: 12px;
 }
 
+/* ElMessageBox is 420px wide by default; keep the note title prompt on small screens. */
+.note-title-dialog.el-message-box {
+  width: min(420px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+}
+
 .section-form-card {
   width: 100%;
   max-width: none;

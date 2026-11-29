@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAiStore } from '../stores/ai'
 import MarkdownView from './MarkdownView.vue'
 
@@ -79,7 +79,7 @@ async function scrollToBottom() {
   if (chatEl.value) chatEl.value.scrollTop = chatEl.value.scrollHeight
 }
 
-function saveAsNote(message, index) {
+async function saveAsNote(message, index) {
   const content = String(message.content || '').trim()
   if (!content) return
 
@@ -88,9 +88,31 @@ function saveAsNote(message, index) {
     return
   }
 
+  // The first answer is the one the student asked for, so its own question is
+  // the most useful default title. Later answers keep the generated label.
+  const isFirstAnswer = ai.messages.findIndex((item) => item.role === 'assistant') === index
+  const suggested = String(
+    (isFirstAnswer ? (message.prompt || message.title) : (message.title || message.prompt)) || 'Respuesta IA',
+  ).trim()
+
+  let title
+  try {
+    const { value } = await ElMessageBox.prompt('Poné un título para identificar la nota.', 'Título de la nota IA', {
+      confirmButtonText: 'Guardar',
+      cancelButtonText: 'Cancelar',
+      inputValue: suggested.slice(0, 190),
+      inputPlaceholder: 'Título de la nota',
+      customClass: 'note-title-dialog',
+      inputValidator: (value) => (String(value || '').trim() ? true : 'El título no puede quedar vacío.'),
+    })
+    title = String(value || '').trim()
+  } catch {
+    return
+  }
+
   emit('save-note', {
     index,
-    title: String(message.title || 'Respuesta IA').trim().slice(0, 190) || 'Respuesta IA',
+    title: title.slice(0, 190) || suggested.slice(0, 190) || 'Respuesta IA',
     content,
   })
 }

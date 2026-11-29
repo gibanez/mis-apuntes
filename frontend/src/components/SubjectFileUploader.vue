@@ -87,8 +87,8 @@ function handlePickedFile(file) {
 }
 
 async function loadFiles() {
-  if (!props.showFileList) return
-
+  // Even when the list is hidden (section detail), the statuses are needed to
+  // drive the Markdown polling.
   try {
     const url = props.subjectId
       ? `/api/subjects/${encodeURIComponent(props.subjectId)}/files`
@@ -162,12 +162,12 @@ async function confirmUpload() {
       ? `la sección ${props.sectionTitle || 'seleccionada'}`
       : (subject ? subject.name : 'la materia')
     ElMessage.success(`Archivo guardado en ${destination}.`)
-    if (props.showFileList) files.value.push(data.file)
+    files.value.push(data.file)
     emit('uploaded', data.file)
     dialogVisible.value = false
     pendingFile.value = null
 
-    if (props.showFileList && pendingMarkdown.value) {
+    if (pendingMarkdown.value) {
       pollTicks = 0
       // First pass right away; the interval covers retries and slow AI calls.
       void runPendingTasks()

@@ -9,8 +9,8 @@ use Gaby\Apps\Api\Ai\Domain\Exception\AiServiceException;
 use Gaby\Shared\Config\Env;
 
 /**
- * HTTP client for a local Ollama server or an OpenAI-compatible Open WebUI
- * endpoint. Both return the complete answer (no streaming).
+ * HTTP client for Ollama, Groq, an OpenAI-compatible endpoint or the native
+ * Gemini API. All of them return the complete answer (no streaming).
  */
 final class HttpAiResponder implements AiResponderInterface
 {
@@ -35,12 +35,29 @@ final class HttpAiResponder implements AiResponderInterface
     public function __construct()
     {
         $this->provider = strtolower(trim((string) Env::get('AI_PROVIDER', 'ollama')));
-        $this->baseUrl = rtrim(trim((string) Env::get(
-            $this->provider === 'openwebui' ? 'OPENWEBUI_BASE_URL' : 'OLLAMA_BASE_URL',
-            ''
-        )), '/');
-        $this->model = trim((string) Env::get('AI_MODEL', 'lfm2.5:8b-a1b-q8_0'));
-        $apiKey = trim((string) Env::get('AI_API_KEY', ''));
+
+        $baseUrlKey = 'OLLAMA_BASE_URL';
+        $baseUrlDefault = '';
+        $modelDefault = 'lfm2.5:8b-a1b-q8_0';
+        $apiKeyKey = 'AI_API_KEY';
+
+        if ($this->provider === 'gemini') {
+            $baseUrlKey = 'GEMINI_BASE_URL';
+            $baseUrlDefault = 'https://generativelanguage.googleapis.com/v1beta/models';
+            $modelDefault = 'gemini-flash-lite-latest';
+            $apiKeyKey = 'GEMINI_API_KEY';
+        } elseif ($this->provider === 'groq') {
+            $baseUrlKey = 'GROQ_BASE_URL';
+            $baseUrlDefault = 'https://api.groq.com/openai/v1';
+            $modelDefault = 'openai/gpt-oss-120b';
+            $apiKeyKey = 'GROQ_API_KEY';
+        } elseif ($this->provider === 'openwebui') {
+            $baseUrlKey = 'OPENWEBUI_BASE_URL';
+        }
+
+        $this->baseUrl = rtrim(trim((string) Env::get($baseUrlKey, $baseUrlDefault)), '/');
+        $this->model = trim((string) Env::get('AI_MODEL', $modelDefault));
+        $apiKey = trim((string) Env::get($apiKeyKey, ''));
         $this->apiKey = $apiKey === '' ? null : $apiKey;
         $this->timeout = max(1, (int) Env::get('AI_TIMEOUT', '120'));
         $this->numCtx = max(2048, (int) Env::get('AI_NUM_CTX', '32768'));
@@ -57,9 +74,15 @@ final class HttpAiResponder implements AiResponderInterface
             ['role' => 'user', 'content' => $userPrompt],
         ];
 
-        return $this->provider === 'openwebui'
-            ? $this->chatCompletions($messages)
-            : $this->ollamaChat($messages);
+        if ($this->provider === 'gemini') {
+            return $this->geminiGenerate($systemPrompt, $userPrompt);
+        }
+
+        if ($this->provider === 'openwebui' || $this->provider === 'groq') {
+            return $this->chatCompletions($messages);
+        }
+
+        return $this->ollamaChat($messages);
     }
 
     /**
@@ -93,7 +116,9 @@ final class HttpAiResponder implements AiResponderInterface
     private function chatCompletions(array $messages): string
     {
         if ($this->apiKey === null) {
-            throw AiServiceException::withMessage('Open WebUI needs an API key. Set AI_API_KEY.');
+            throw AiServiceException::withMessage($this->provider === 'groq'
+                ? 'Groq needs an API key. Set GROQ_API_KEY.'
+                : 'Open WebUI needs an API key. Set AI_API_KEY.');
         }
 
         $payload = [
@@ -102,13 +127,46 @@ final class HttpAiResponder implements AiResponderInterface
             'stream' => false,
         ];
 
-        $data = json_decode($this->postJson($this->baseUrl . '/api/v1/chat/completions', $payload), true);
+        // Open WebUI serves the OpenAI route under /api/v1; Groq uses /v1.
+        $path = $this->provider === 'groq' ? '/chat/completions' : '/api/v1/chat/completions';
+        $data = json_decode($this->postJson($this->baseUrl . $path, $payload), true);
 
         if (!is_array($data) || !isset($data['choices'][0]) || !is_array($data['choices'][0])) {
             throw AiServiceException::invalidResponse();
         }
 
         $content = $data['choices'][0]['message']['content'] ?? null;
+
+        return $this->content($content);
+    }
+
+    private function geminiGenerate(string $systemPrompt, string $userPrompt): string
+    {
+        if ($this->apiKey === null) {
+            throw AiServiceException::withMessage('Gemini needs an API key. Set GEMINI_API_KEY.');
+        }
+
+        // Gemini's native API has no separate system role, so keep the
+        // instructions in the first user turn.
+        $payload = [
+            'contents' => [
+                [
+                    'role' => 'user',
+                    'parts' => [
+                        ['text' => $systemPrompt . "\n\n" . $userPrompt],
+                    ],
+                ],
+            ],
+        ];
+
+        $url = $this->baseUrl . '/' . rawurlencode($this->model) . ':generateContent';
+        $data = json_decode($this->postJson($url, $payload), true);
+
+        if (!is_array($data) || !isset($data['candidates'][0]) || !is_array($data['candidates'][0])) {
+            throw AiServiceException::invalidResponse();
+        }
+
+        $content = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
 
         return $this->content($content);
     }
@@ -141,8 +199,12 @@ final class HttpAiResponder implements AiResponderInterface
     {
         $headers = ['Content-Type: application/json', 'Accept: application/json'];
 
-        if ($this->apiKey !== null && $this->provider === 'openwebui') {
+        if ($this->apiKey !== null && ($this->provider === 'openwebui' || $this->provider === 'groq')) {
             $headers[] = 'Authorization: Bearer ' . $this->apiKey;
+        }
+
+        if ($this->apiKey !== null && $this->provider === 'gemini') {
+            $headers[] = 'X-goog-api-key: ' . $this->apiKey;
         }
 
         // PHP's default max_execution_time (30s) also counts cURL waits and can
