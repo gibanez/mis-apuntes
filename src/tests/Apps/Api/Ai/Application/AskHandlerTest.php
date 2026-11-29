@@ -142,6 +142,46 @@ it('names the selected section and sends all notes and all file Markdown', funct
     expect($responder->userPrompt)->toContain('# Markdown 13');
 });
 
+it('sends recent conversation history before the current question', function (): void {
+    $responder = new FakeAiResponder('Seguimiento');
+    [$handler] = makeAskHandler($responder);
+
+    $handler->handle(new AskCommand(null, '¿Y eso cómo se aplica?', null, [
+        ['role' => 'user', 'content' => '¿Qué es Vygotsky?'],
+        ['role' => 'assistant', 'content' => 'Es un psicólogo del desarrollo.'],
+    ]));
+
+    $prompt = $responder->userPrompt;
+
+    expect($prompt)->toContain('Conversación previa:');
+    expect($prompt)->toContain('Vos: ¿Qué es Vygotsky?');
+    expect($prompt)->toContain('Asistente: Es un psicólogo del desarrollo.');
+    expect($prompt)->toContain('Pregunta actual del estudiante: ¿Y eso cómo se aplica?');
+    expect(strpos($prompt, 'Conversación previa:') < strpos($prompt, 'Pregunta actual'))->toBeTrue();
+});
+
+it('keeps only the latest history turns and truncates long messages', function (): void {
+    $responder = new FakeAiResponder('Seguimiento');
+    [$handler] = makeAskHandler($responder);
+
+    $history = [];
+
+    foreach (range(1, 12) as $index) {
+        $history[] = ['role' => 'user', 'content' => 'Mensaje ' . $index];
+    }
+
+    $history[] = ['role' => 'assistant', 'content' => str_repeat('x', 5000)];
+
+    $handler->handle(new AskCommand(null, 'Pregunta', null, $history));
+
+    $prompt = $responder->userPrompt;
+
+    expect(substr_count($prompt, 'Vos:'))->toBe(7);
+    expect($prompt)->toContain('Mensaje 12');
+    expect($prompt)->not->toContain('Mensaje 5');
+    expect(substr_count($prompt, 'x'))->toBeLessThanOrEqual(3000);
+});
+
 it('fails when the requested subject does not exist', function (): void {
     $responder = new FakeAiResponder();
     [$handler] = makeAskHandler($responder);

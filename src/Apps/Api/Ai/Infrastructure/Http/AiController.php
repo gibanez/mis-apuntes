@@ -43,6 +43,7 @@ final class AiController
             $question = $this->requireString($data, 'question');
             $subjectId = $this->optionalString($data, 'subjectId');
             $sectionId = $this->optionalString($data, 'sectionId');
+            $history = $this->readHistory($data);
 
             $userId = (string) $request->getAttribute('userId');
 
@@ -57,7 +58,7 @@ final class AiController
                 $sectionId = $this->ownership->section($userId, $subjectId, $sectionId)->id();
             }
 
-            $reply = $this->askHandler->handle(new AskCommand($subjectId, $question, $sectionId));
+            $reply = $this->askHandler->handle(new AskCommand($subjectId, $question, $sectionId, $history));
 
             return $this->json($response, ['reply' => $reply]);
         } catch (InvalidArgumentException $exception) {
@@ -69,5 +70,47 @@ final class AiController
         } catch (AiServiceException $exception) {
             return $this->json($response, ['error' => $exception->getMessage()], 502);
         }
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<int, array<string, string>>
+     */
+    private function readHistory(array $data): array
+    {
+        if (!array_key_exists('history', $data) || $data['history'] === null) {
+            return [];
+        }
+
+        if (!is_array($data['history'])) {
+            throw new InvalidArgumentException('History must be an array.');
+        }
+
+        $history = [];
+
+        foreach ($data['history'] as $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException('Every history message must be an object.');
+            }
+
+            $role = isset($item['role']) ? $item['role'] : null;
+            $content = isset($item['content']) ? $item['content'] : null;
+
+            if ($role !== 'user' && $role !== 'assistant') {
+                throw new InvalidArgumentException('History role must be user or assistant.');
+            }
+
+            if (is_array($content) || is_object($content)) {
+                throw new InvalidArgumentException('History content must be a string.');
+            }
+
+            $content = trim((string) $content);
+
+            if ($content !== '') {
+                $history[] = ['role' => $role, 'content' => $content];
+            }
+        }
+
+        return $history;
     }
 }

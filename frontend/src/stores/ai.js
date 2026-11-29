@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import http from '../api/http'
 
+const MAX_HISTORY_MESSAGES = 6
+const MAX_HISTORY_CHARS = 3000
+
 export const useAiStore = defineStore('ai', {
   state: () => ({
     messages: [],
@@ -19,6 +22,20 @@ export const useAiStore = defineStore('ai', {
     },
 
     async ask(subjectId, question, sectionId = null, title = '') {
+      // The API is stateless: send the visible conversation back so follow-up
+      // questions ("and that?") keep their meaning. The notes/Markdown context
+      // is rebuilt by the backend on every request and stays out of history.
+      const history = this.messages
+        .filter((message) =>
+          (message.role === 'user' || message.role === 'assistant') &&
+          String(message.content || '').trim(),
+        )
+        .slice(-MAX_HISTORY_MESSAGES)
+        .map((message) => ({
+          role: message.role,
+          content: String(message.content).trim().slice(0, MAX_HISTORY_CHARS),
+        }))
+
       this.loading = true
       this.clearError()
       this.messages.push({ role: 'user', content: question })
@@ -28,6 +45,7 @@ export const useAiStore = defineStore('ai', {
           subjectId: subjectId || null,
           sectionId: sectionId || null,
           question,
+          history,
         })
 
         this.messages.push({
