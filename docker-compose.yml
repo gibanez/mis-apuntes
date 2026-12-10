@@ -25,6 +25,7 @@ services:
       TZ: America/Argentina/Buenos_Aires
     volumes:
       - /srv/apps/mis-apuntes:/var/www/html
+      - /srv/apps/mis-apuntes/docker/php-uploads.ini:/usr/local/etc/php/conf.d/zz-uploads.ini:ro
     healthcheck:
       test: ["CMD-SHELL", "test -f /var/www/html/vendor/autoload.php && php -r 'echo 1;' | grep -q 1"]
       interval: 10s
