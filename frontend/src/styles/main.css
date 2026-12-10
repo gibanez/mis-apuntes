@@ -663,9 +663,26 @@ body,
   background: var(--app-accent-soft);
 }
 
+.drop-zone.is-uploading {
+  cursor: progress;
+  border-style: solid;
+  border-color: var(--app-accent);
+  background: var(--app-accent-soft);
+}
+
 .drop-icon {
   font-size: 34px;
   color: var(--app-accent);
+}
+
+.drop-icon.is-spinning {
+  animation: drop-zone-spin 1s linear infinite;
+}
+
+@keyframes drop-zone-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .drop-zone strong {
@@ -872,12 +889,26 @@ body,
   height: auto;
 }
 
-.upload-dialog-file {
+.upload-dialog-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.upload-dialog-files li {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 14px;
   word-break: break-all;
+}
+
+.upload-dialog-files .empty-hint {
+  display: block;
 }
 
 /* Subject detail, sections and notes. */

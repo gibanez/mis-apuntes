@@ -17,13 +17,16 @@ const emit = defineEmits(['uploaded'])
 
 const POLL_INTERVAL_MS = 6000
 const MAX_POLL_TICKS = 20
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const MAX_LISTED_FILES = 5
 
 const fileInput = ref(null)
 const dragging = ref(false)
 const dialogVisible = ref(false)
-const pendingFile = ref(null)
+const pendingFiles = ref([])
 const selectedSubjectId = ref(props.subjectId)
 const uploading = ref(false)
+const uploadProgress = ref({ done: 0, total: 0 })
 const extractingId = ref(null)
 const markdownId = ref(null)
 const files = ref([])
@@ -36,6 +39,23 @@ const sortedFiles = computed(() => [...files.value].reverse())
 const pendingMarkdown = computed(() => files.value.some((file) => (
   file.aiMarkdownStatus === 'pending' || file.aiMarkdownStatus === 'processing'
 )))
+const pendingTotalSize = computed(() => pendingFiles.value.reduce(
+  (total, file) => total + (file.size || 0),
+  0,
+))
+const listedFiles = computed(() => pendingFiles.value.slice(0, MAX_LISTED_FILES))
+const hiddenFilesCount = computed(() => Math.max(pendingFiles.value.length - MAX_LISTED_FILES, 0))
+const uploadCounter = computed(() => Math.min(
+  uploadProgress.value.done + 1,
+  uploadProgress.value.total,
+))
+const submitLabel = computed(() => {
+  if (uploading.value) return `Subiendo ${uploadCounter.value} de ${uploadProgress.value.total}…`
+
+  return pendingFiles.value.length > 1
+    ? `Subir ${pendingFiles.value.length} archivos`
+    : 'Subir archivo'
+})
 
 function isImage(file) {
   return String(file.mimeType || '').startsWith('image/')
@@ -53,6 +73,8 @@ function formatSize(bytes) {
 }
 
 function openFileDialog() {
+  if (uploading.value) return
+
   if (!props.subjectId && props.subjects.length === 0) {
     ElMessage.warning('Primero cargá una materia para poder asociar el archivo.')
     return
@@ -62,19 +84,55 @@ function openFileDialog() {
 }
 
 function onFileChange(event) {
-  const file = event.target.files?.[0]
+  const picked = Array.from(event.target.files || [])
   event.target.value = ''
-  if (file) handlePickedFile(file)
+  handlePickedFiles(picked)
 }
 
 function onDrop(event) {
   dragging.value = false
-  const file = event.dataTransfer?.files?.[0]
-  if (file) handlePickedFile(file)
+  if (uploading.value) return
+  handlePickedFiles(Array.from(event.dataTransfer?.files || []))
 }
 
-function handlePickedFile(file) {
-  pendingFile.value = file
+function clearPendingFiles() {
+  if (!uploading.value) pendingFiles.value = []
+}
+
+function handlePickedFiles(picked) {
+  if (uploading.value) {
+    ElMessage.warning('Esperá a que termine la subida en curso.')
+    return
+  }
+
+  if (!picked.length) return
+
+  const accepted = []
+  const oversized = []
+
+  picked.forEach((file) => {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      oversized.push(file.name)
+      return
+    }
+
+    // Dropping the same file twice in one go would upload it twice.
+    const duplicated = accepted.some((item) => (
+      item.name === file.name && item.size === file.size && item.lastModified === file.lastModified
+    ))
+
+    if (!duplicated) accepted.push(file)
+  })
+
+  if (oversized.length === 1) {
+    ElMessage.warning(`“${oversized[0]}” supera los 10 MB y no se subió.`)
+  } else if (oversized.length > 1) {
+    ElMessage.warning(`${oversized.length} archivos superan los 10 MB y no se subieron.`)
+  }
+
+  if (!accepted.length) return
+
+  pendingFiles.value = accepted
 
   // Inside a subject (or a section) the destination is already known: upload now.
   if (props.subjectId) {
@@ -137,35 +195,66 @@ async function runPendingTasks() {
 async function confirmUpload() {
   const targetSubjectId = props.subjectId || selectedSubjectId.value
 
-  if (!pendingFile.value || !targetSubjectId) {
-    ElMessage.warning('Elegí la materia antes de subir el archivo.')
+  if (!pendingFiles.value.length || !targetSubjectId) {
+    ElMessage.warning('Elegí la materia antes de subir los archivos.')
     return
   }
 
+  const queue = [...pendingFiles.value]
+  const uploaded = []
+  const failed = []
+  const failedFiles = []
+
   uploading.value = true
+  uploadProgress.value = { done: 0, total: queue.length }
 
   try {
-    const formData = new FormData()
-    formData.append('file', pendingFile.value)
+    // The API takes one file per request, so the batch goes one by one: a
+    // failure on a single file doesn't take the rest of the selection down.
+    for (const file of queue) {
+      try {
+        const formData = new FormData()
+        formData.append('file', file)
 
-    if (props.sectionId) {
-      formData.append('sectionId', props.sectionId)
+        if (props.sectionId) {
+          formData.append('sectionId', props.sectionId)
+        }
+
+        const { data } = await http.post(
+          `/api/subjects/${encodeURIComponent(targetSubjectId)}/files`,
+          formData,
+        )
+
+        uploaded.push(data.file)
+        files.value.push(data.file)
+      } catch (error) {
+        failedFiles.push(file)
+        failed.push({
+          name: file.name,
+          message: error instanceof Error ? error.message : 'No se pudo subir el archivo.',
+        })
+      }
+
+      uploadProgress.value = { ...uploadProgress.value, done: uploadProgress.value.done + 1 }
     }
+  } finally {
+    uploading.value = false
+    // Keep the failed selection (dashboard dialog) so it can be retried with
+    // the subject already picked; inside a subject the user picks files again.
+    pendingFiles.value = props.subjectId ? [] : failedFiles
+  }
 
-    const { data } = await http.post(
-      `/api/subjects/${encodeURIComponent(targetSubjectId)}/files`,
-      formData,
-    )
+  const subject = props.subjects.find((item) => item.id === targetSubjectId)
+  const destination = props.sectionId
+    ? `la sección ${props.sectionTitle || 'seleccionada'}`
+    : (subject ? subject.name : 'la materia')
 
-    const subject = props.subjects.find((item) => item.id === targetSubjectId)
-    const destination = props.sectionId
-      ? `la sección ${props.sectionTitle || 'seleccionada'}`
-      : (subject ? subject.name : 'la materia')
-    ElMessage.success(`Archivo guardado en ${destination}.`)
-    files.value.push(data.file)
-    emit('uploaded', data.file)
+  if (uploaded.length) {
+    ElMessage.success(uploaded.length === 1
+      ? `Archivo guardado en ${destination}.`
+      : `${uploaded.length} archivos guardados en ${destination}.`)
+    emit('uploaded', uploaded)
     dialogVisible.value = false
-    pendingFile.value = null
 
     if (pendingMarkdown.value) {
       pollTicks = 0
@@ -173,10 +262,13 @@ async function confirmUpload() {
       void runPendingTasks()
       startPolling()
     }
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo subir el archivo.')
-  } finally {
-    uploading.value = false
+  }
+
+  if (failed.length) {
+    const detail = failed.length === 1
+      ? `“${failed[0].name}”: ${failed[0].message}`
+      : `${failed.length} archivos no se pudieron subir (${failed.map((item) => item.name).join(', ')}).`
+    ElMessage.error(detail)
   }
 }
 
@@ -252,10 +344,10 @@ onUnmounted(stopPolling)
           <span>Subir apunte</span>
           <p class="empty-hint" style="margin-top: 2px">
             {{ props.sectionId
-              ? `El archivo se guarda en esta materia y se agrega a la sección ${props.sectionTitle || 'actual'}.`
+              ? `Los archivos se guardan en esta materia y se agregan a la sección ${props.sectionTitle || 'actual'}.`
               : (props.subjectId
-                ? 'El archivo queda guardado directamente en esta materia.'
-                : 'Seleccioná la materia y el archivo queda guardado ahí.') }}
+                ? 'Los archivos quedan guardados directamente en esta materia.'
+                : 'Seleccioná la materia y los archivos quedan guardados ahí.') }}
           </p>
         </div>
         <span v-if="showFileList" class="empty-hint">
@@ -266,7 +358,7 @@ onUnmounted(stopPolling)
 
     <div
       class="drop-zone"
-      :class="{ 'is-dragging': dragging }"
+      :class="{ 'is-dragging': dragging, 'is-uploading': uploading }"
       role="button"
       tabindex="0"
       @click="openFileDialog"
@@ -276,10 +368,17 @@ onUnmounted(stopPolling)
       @dragleave.prevent="dragging = false"
       @drop.prevent="onDrop"
     >
-      <input ref="fileInput" class="hidden-file-input" type="file" @change="onFileChange" />
-      <el-icon class="drop-icon"><UploadFilled /></el-icon>
-      <strong>Hacé clic o arrastrá un archivo acá</strong>
-      <span>PDF, Word, Excel, PowerPoint, imágenes, texto o ZIP · máximo 10 MB</span>
+      <input ref="fileInput" class="hidden-file-input" type="file" multiple @change="onFileChange" />
+      <template v-if="uploading">
+        <el-icon class="drop-icon is-spinning"><Loading /></el-icon>
+        <strong>Subiendo {{ uploadCounter }} de {{ uploadProgress.total }}…</strong>
+        <span>No cierres esta pantalla hasta que termine.</span>
+      </template>
+      <template v-else>
+        <el-icon class="drop-icon"><UploadFilled /></el-icon>
+        <strong>Hacé clic o arrastrá uno o varios archivos acá</strong>
+        <span>PDF, Word, Excel, PowerPoint, imágenes, texto o ZIP · máximo 10 MB cada uno</span>
+      </template>
     </div>
 
     <ul v-if="showFileList && sortedFiles.length" class="uploaded-files">
@@ -327,13 +426,26 @@ onUnmounted(stopPolling)
 
     <el-dialog
       v-model="dialogVisible"
-      title="¿A qué materia lo asociás?"
+      :title="pendingFiles.length === 1 ? '¿A qué materia lo asociás?' : '¿A qué materia los asociás?'"
       width="min(460px, calc(100vw - 24px))"
       class="upload-dialog"
+      :close-on-click-modal="!uploading"
+      :close-on-press-escape="!uploading"
+      :show-close="!uploading"
+      @closed="clearPendingFiles"
     >
-      <p v-if="pendingFile" class="upload-dialog-file">
-        <el-icon><Document /></el-icon>
-        {{ pendingFile.name }} · {{ formatSize(pendingFile.size) }}
+      <ul v-if="pendingFiles.length" class="upload-dialog-files">
+        <li v-for="file in listedFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
+          <el-icon><Document /></el-icon>
+          <span>{{ file.name }}</span>
+          <span class="empty-hint">{{ formatSize(file.size) }}</span>
+        </li>
+        <li v-if="hiddenFilesCount" class="empty-hint">
+          y {{ hiddenFilesCount }} {{ hiddenFilesCount === 1 ? 'archivo más' : 'archivos más' }}
+        </li>
+      </ul>
+      <p v-if="pendingFiles.length > 1" class="empty-hint" style="margin: -6px 0 12px">
+        {{ pendingFiles.length }} archivos · {{ formatSize(pendingTotalSize) }} en total
       </p>
 
       <el-select
@@ -341,6 +453,7 @@ onUnmounted(stopPolling)
         placeholder="Elegí una materia"
         style="width: 100%"
         filterable
+        :disabled="uploading"
       >
         <el-option
           v-for="subject in subjects"
@@ -356,8 +469,10 @@ onUnmounted(stopPolling)
 
       <template #footer>
         <div class="dialog-footer">
-          <el-button @click="dialogVisible = false">Cancelar</el-button>
-          <el-button type="primary" :loading="uploading" @click="confirmUpload">Subir archivo</el-button>
+          <el-button :disabled="uploading" @click="dialogVisible = false">Cancelar</el-button>
+          <el-button type="primary" :loading="uploading" @click="confirmUpload">
+            {{ submitLabel }}
+          </el-button>
         </div>
       </template>
     </el-dialog>
