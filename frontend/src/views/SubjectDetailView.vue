@@ -7,6 +7,7 @@ import { mediaUrl } from '../api/http'
 import SubjectFormDialog from '../components/SubjectFormDialog.vue'
 import SubjectAvatar from '../components/SubjectAvatar.vue'
 import MarkdownView from '../components/MarkdownView.vue'
+import SubjectAudioUploader from '../components/SubjectAudioUploader.vue'
 import SubjectFileUploader from '../components/SubjectFileUploader.vue'
 import SubjectGradeDialog from '../components/SubjectGradeDialog.vue'
 import SubjectReminderDialog from '../components/SubjectReminderDialog.vue'
@@ -36,6 +37,11 @@ const subject = computed(
 const subjectId = computed(() => subject.value?.id || subjectSlug.value)
 const kindLabel = computed(() => (subject.value?.kind === 'promotional' ? 'Promocional' : 'Regular'))
 const kindTagType = computed(() => (subject.value?.kind === 'promotional' ? 'warning' : 'info'))
+const subjectAudios = computed(() =>
+  store.files.filter(
+    (file) => file.isAudio || String(file.mimeType || '').toLowerCase().startsWith('audio/'),
+  ),
+)
 
 const loading = ref(false)
 const editVisible = ref(false)
@@ -213,7 +219,7 @@ async function load() {
 
 watch(subjectSlug, load, { immediate: true })
 
-const detailTabs = ['sections', 'files', 'reminders', 'grades', 'review']
+const detailTabs = ['sections', 'files', 'audios', 'reminders', 'grades', 'review']
 watch(
   () => route.query.tab,
   (tab) => {
@@ -523,6 +529,11 @@ async function removeGrade(grade) {
             :subject-id="subjectId"
             @uploaded="store.fetchFiles(subjectId)"
           />
+        </el-tab-pane>
+
+        <el-tab-pane name="audios">
+          <template #label><span>Audios ({{ subjectAudios.length }})</span></template>
+          <SubjectAudioUploader :subject-id="subjectId" />
         </el-tab-pane>
 
         <el-tab-pane name="reminders">

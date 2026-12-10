@@ -6,11 +6,14 @@ use Gaby\Apps\Api\Career\Application\DeleteSubjectFile\DeleteSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\DeleteSubjectFile\DeleteSubjectFileHandler;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileHandler;
+use Gaby\Apps\Api\Career\Application\EnqueueSubjectFileMarkdown\EnqueueSubjectFileMarkdownCommand;
+use Gaby\Apps\Api\Career\Application\EnqueueSubjectFileMarkdown\EnqueueSubjectFileMarkdownHandler;
 use Gaby\Apps\Api\Career\Domain\Career;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectFileNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Subject;
+use Gaby\Apps\Api\Career\Domain\SubjectFile;
 use Gaby\Apps\Api\Career\Domain\SubjectSection;
 use Gaby\Tests\Apps\Api\Career\Doubles\FakeSubjectFileMarkdownEnqueuer;
 use Gaby\Tests\Apps\Api\Career\Doubles\FakeSubjectFileStorage;
@@ -88,6 +91,63 @@ test('la subida encola la generación de Markdown en segundo plano', function ()
             unlink($temporary);
         }
     }
+});
+
+test('la subida de un audio no encola Markdown y queda sin estado', function (string $name, string $mime): void {
+    [$subject, $files, , $upload, , $enqueuer] = subjectFileUploadFixture();
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-audio-');
+
+    try {
+        $file = $upload->handle(new UploadSubjectFileCommand(
+            $subject->id(),
+            $temporary,
+            $name,
+            $mime,
+            128
+        ));
+
+        expect($file->isAudio())->toBeTrue();
+        expect($file->toArray()['isAudio'])->toBeTrue();
+        expect($enqueuer->enqueued)->toBe([]);
+        expect($files->findById($file->id())->aiMarkdownStatus())->toBeNull();
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+})->with([
+    'mp3' => ['clase.mp3', 'audio/mpeg'],
+    'm4a' => ['clase.m4a', 'audio/mp4'],
+]);
+
+test('no se encola Markdown para un audio', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Carrera');
+    $careers->save($career);
+    $subject = Subject::create($career->id(), 'Materia I');
+    $subjects->save($subject);
+
+    $audio = SubjectFile::create(
+        $subject->id(),
+        'clase.mp3',
+        'media/subjects/' . $subject->id() . '/clase.mp3',
+        'audio/mpeg',
+        128,
+        null,
+        null
+    );
+
+    $files = new InMemorySubjectFileRepository();
+    $files->save($audio);
+    $enqueuer = new FakeSubjectFileMarkdownEnqueuer();
+    $handler = new EnqueueSubjectFileMarkdownHandler($subjects, $files, $enqueuer);
+
+    expect(function () use ($handler, $subject, $audio): void {
+        $handler->handle(new EnqueueSubjectFileMarkdownCommand($subject->id(), $audio->id()));
+    })->toThrow(InvalidArgumentException::class);
+
+    expect($enqueuer->enqueued)->toBe([]);
 });
 
 test('el caso de uso rechaza una materia inexistente', function (): void {

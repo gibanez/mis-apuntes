@@ -281,6 +281,13 @@ export const useCareerStore = defineStore('careers', {
       return this.files
     },
 
+    async deleteFile(subjectId, fileId) {
+      await http.delete(
+        `/api/subjects/${encodeURIComponent(subjectId)}/files/${encodeURIComponent(fileId)}`,
+      )
+      this.files = this.files.filter((file) => file.id !== fileId)
+    },
+
     async fetchSections(subjectId) {
       const { data } = await http.get(`/api/subjects/${encodeURIComponent(subjectId)}/sections`)
       this.sections = data.sections || []

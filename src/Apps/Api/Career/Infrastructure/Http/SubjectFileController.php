@@ -21,6 +21,7 @@ use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
 use Gaby\Apps\Api\Career\Domain\SubjectFileStorageInterface;
+use Gaby\Shared\Http\ByteRange;
 use Gaby\Shared\Http\JsonResponseTrait;
 use Gaby\Shared\Http\RequestInputTrait;
 use InvalidArgumentException;
@@ -116,18 +117,98 @@ final class SubjectFileController
             return $this->json($response, ['error' => 'The file is no longer available.'], 404);
         }
 
-        $contents = file_get_contents($absolutePath);
+        // Audio tags (and iOS Safari in particular) need byte ranges to seek
+        // and, in some cases, to play at all.
+        return $this->streamFile($request, $response, $absolutePath, $file);
+    }
 
-        if ($contents === false) {
+    /**
+     * Serves the file honouring a single `Range` request; anything else falls
+     * back to the full body.
+     */
+    private function streamFile(Request $request, Response $response, string $absolutePath, SubjectFile $file): Response
+    {
+        $size = (int) filesize($absolutePath);
+        $range = ByteRange::parse($request->getHeaderLine('Range'), $size);
+
+        if ($range === false) {
+            return $response
+                ->withStatus(416)
+                ->withHeader('Content-Range', 'bytes */' . $size);
+        }
+
+        $start = 0;
+        $end = $size > 0 ? $size - 1 : 0;
+        $status = 200;
+
+        if ($range instanceof ByteRange) {
+            $start = $range->start();
+            $end = $range->end();
+            $status = 206;
+        }
+
+        $length = $size > 0 ? $end - $start + 1 : 0;
+
+        $response = $response
+            ->withStatus($status)
+            ->withHeader('Content-Type', $this->contentTypeFor($file->mimeType()))
+            ->withHeader('Content-Disposition', "inline; filename*=UTF-8''" . rawurlencode($file->originalName()))
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('Accept-Ranges', 'bytes')
+            ->withHeader('Content-Length', (string) $length);
+
+        if ($status === 206) {
+            $response = $response->withHeader('Content-Range', $range->contentRange($size));
+        }
+
+        if ($length === 0) {
+            return $response;
+        }
+
+        $handle = fopen($absolutePath, 'rb');
+
+        if ($handle === false) {
             return $this->json($response, ['error' => 'The file could not be read.'], 500);
         }
 
-        $response->getBody()->write($contents);
+        try {
+            if ($start > 0) {
+                fseek($handle, $start);
+            }
 
-        return $response
-            ->withHeader('Content-Type', $file->mimeType())
-            ->withHeader('Content-Disposition', "inline; filename*=UTF-8''" . rawurlencode($file->originalName()))
-            ->withHeader('Cache-Control', 'private, no-store');
+            $remaining = $length;
+
+            while ($remaining > 0 && !feof($handle)) {
+                $chunk = fread($handle, (int) min(65536, $remaining));
+
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+
+                $response->getBody()->write($chunk);
+                $remaining -= strlen($chunk);
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $response;
+    }
+
+    /** Browsers only accept the canonical audio MIME types. */
+    private function contentTypeFor(string $mimeType): string
+    {
+        $mime = strtolower(trim($mimeType));
+
+        if ($mime === 'audio/x-m4a' || $mime === 'audio/m4a') {
+            return 'audio/mp4';
+        }
+
+        if ($mime === 'audio/mp3') {
+            return 'audio/mpeg';
+        }
+
+        return $mimeType;
     }
 
     public function upload(Request $request, Response $response, array $args): Response
@@ -188,6 +269,8 @@ final class SubjectFileController
             ));
         } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
             return $this->json($response, ['error' => $error->getMessage()], 404);
+        } catch (InvalidArgumentException $error) {
+            return $this->json($response, ['error' => $error->getMessage()], 422);
         }
 
         return $this->json($response, ['queued' => true], 202);

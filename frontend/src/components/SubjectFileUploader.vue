@@ -35,7 +35,7 @@ let pollTimer = null
 let pollInFlight = false
 let pollTicks = 0
 
-const sortedFiles = computed(() => [...files.value].reverse())
+const sortedFiles = computed(() => files.value.filter((file) => !isAudio(file)).reverse())
 const pendingMarkdown = computed(() => files.value.some((file) => (
   file.aiMarkdownStatus === 'pending' || file.aiMarkdownStatus === 'processing'
 )))
@@ -59,6 +59,11 @@ const submitLabel = computed(() => {
 
 function isImage(file) {
   return String(file.mimeType || '').startsWith('image/')
+}
+
+function isAudio(file) {
+  return String(file.mimeType || file.type || '').toLowerCase().startsWith('audio/')
+    || /\.(mp3|m4a)$/i.test(String(file.name || ''))
 }
 
 function subjectLabel(subject) {
@@ -109,8 +114,15 @@ function handlePickedFiles(picked) {
 
   const accepted = []
   const oversized = []
+  const audios = []
 
   picked.forEach((file) => {
+    // Audios have their own tab (and their own player): keep both lists clean.
+    if (isAudio(file)) {
+      audios.push(file.name)
+      return
+    }
+
     if (file.size > MAX_UPLOAD_BYTES) {
       oversized.push(file.name)
       return
@@ -128,6 +140,10 @@ function handlePickedFiles(picked) {
     ElMessage.warning(`“${oversized[0]}” supera los 10 MB y no se subió.`)
   } else if (oversized.length > 1) {
     ElMessage.warning(`${oversized.length} archivos superan los 10 MB y no se subieron.`)
+  }
+
+  if (audios.length) {
+    ElMessage.warning('Los audios MP3 o M4A se suben desde la pestaña Audios.')
   }
 
   if (!accepted.length) return

@@ -1,17 +1,20 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
+import { useAudioPlayerStore } from '../stores/audioPlayer'
 import { useCareerStore } from '../stores/careers'
 import { useThemeStore } from '../stores/theme'
 import AppMenu from './AppMenu.vue'
 import AppSearch from './AppSearch.vue'
+import AudioPlayerBar from './AudioPlayerBar.vue'
 import SubjectFormDialog from './SubjectFormDialog.vue'
 
 const auth = useAuthStore()
 const theme = useThemeStore()
 const store = useCareerStore()
+const audioPlayer = useAudioPlayerStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -36,6 +39,12 @@ onMounted(async () => {
   } catch (error) {
     // El menú se completa igual cuando se carga otra pantalla.
   }
+})
+
+// El reproductor vive por encima del router, pero al salir del panel (logout)
+// no debe seguir sonando.
+onUnmounted(() => {
+  audioPlayer.stop()
 })
 
 function openCreate() {
@@ -122,6 +131,8 @@ async function onSaved() {
       :subject="null"
       @saved="onSaved"
     />
+
+    <AudioPlayerBar />
   </el-container>
 </template>
 

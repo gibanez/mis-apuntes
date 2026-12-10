@@ -37,6 +37,11 @@ final class SubjectFile
         'image/webp' => 'webp',
         'image/gif' => 'gif',
         'application/zip' => 'zip',
+        'audio/mpeg' => 'mp3',
+        'audio/mp3' => 'mp3',
+        'audio/mp4' => 'm4a',
+        'audio/m4a' => 'm4a',
+        'audio/x-m4a' => 'm4a',
     ];
 
     /** @var string */
@@ -99,7 +104,8 @@ final class SubjectFile
         string $path,
         string $mimeType,
         int $sizeBytes,
-        ?string $ocrText = null
+        ?string $ocrText = null,
+        ?string $aiMarkdownStatus = self::MARKDOWN_STATUS_PENDING
     ): self {
         if ($sizeBytes <= 0 || $sizeBytes > self::MAX_SIZE_BYTES) {
             throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
@@ -118,7 +124,7 @@ final class SubjectFile
             $sizeBytes,
             $ocrText,
             null,
-            self::MARKDOWN_STATUS_PENDING
+            $aiMarkdownStatus
         );
     }
 
@@ -158,6 +164,12 @@ final class SubjectFile
     public static function isImageMime(string $mimeType): bool
     {
         return strpos(strtolower(trim($mimeType)), 'image/') === 0
+            && self::extensionForMime($mimeType) !== '';
+    }
+
+    public static function isAudioMime(string $mimeType): bool
+    {
+        return strpos(strtolower(trim($mimeType)), 'audio/') === 0
             && self::extensionForMime($mimeType) !== '';
     }
 
@@ -239,6 +251,11 @@ final class SubjectFile
         return strpos(strtolower($this->mimeType), 'image/') === 0;
     }
 
+    public function isAudio(): bool
+    {
+        return self::isAudioMime($this->mimeType);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -251,6 +268,7 @@ final class SubjectFile
             'url' => '/api/subjects/' . $this->subjectId . '/files/' . $this->id . '/download',
             'mimeType' => $this->mimeType,
             'sizeBytes' => $this->sizeBytes,
+            'isAudio' => $this->isAudio(),
             'ocrText' => $this->ocrText,
             'aiMarkdown' => $this->aiMarkdown,
             'aiMarkdownStatus' => $this->aiMarkdownStatus,
