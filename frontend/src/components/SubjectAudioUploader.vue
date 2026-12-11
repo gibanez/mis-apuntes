@@ -10,7 +10,7 @@ const props = defineProps({
   subjectId: { type: String, required: true },
 })
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 const ACCEPT = 'audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a'
 
 const store = useCareerStore()
@@ -84,9 +84,9 @@ function handlePickedFiles(picked) {
   }
 
   if (oversized.length === 1) {
-    ElMessage.warning(`“${oversized[0]}” supera los 10 MB y no se subió.`)
+    ElMessage.warning(`“${oversized[0]}” supera los 100 MB y no se subió.`)
   } else if (oversized.length > 1) {
-    ElMessage.warning(`${oversized.length} audios superan los 10 MB y no se subieron.`)
+    ElMessage.warning(`${oversized.length} audios superan los 100 MB y no se subieron.`)
   }
 
   if (accepted.length) void uploadFiles(accepted)
@@ -173,7 +173,7 @@ async function removeAudio(file) {
       <span>
         {{ audios.length }} {{ audios.length === 1 ? 'audio' : 'audios' }}
       </span>
-      <span class="empty-hint">MP3 o M4A · máximo 10 MB cada uno</span>
+      <span class="empty-hint">MP3 o M4A · máximo 100 MB cada uno</span>
     </div>
 
     <div
@@ -204,7 +204,7 @@ async function removeAudio(file) {
       <template v-else>
         <el-icon class="drop-icon"><Headset /></el-icon>
         <strong>Hacé clic o arrastrá uno o varios audios acá</strong>
-        <span>MP3 o M4A · máximo 10 MB cada uno</span>
+        <span>MP3 o M4A · máximo 100 MB cada uno</span>
       </template>
     </div>
 

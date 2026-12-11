@@ -16,6 +16,12 @@ final class SubjectFile
 {
     public const MAX_SIZE_BYTES = 10485760; // 10 MB
 
+    /**
+     * Class recordings are long, so audio gets its own limit. The value is
+     * mirrored by `upload_max_filesize`/`post_max_size` and nginx.
+     */
+    public const MAX_AUDIO_SIZE_BYTES = 104857600; // 100 MB
+
     public const MIME_DOC = 'application/msword';
     public const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -115,12 +121,14 @@ final class SubjectFile
         ?string $ocrText = null,
         ?string $aiMarkdownStatus = self::MARKDOWN_STATUS_PENDING
     ): self {
-        if ($sizeBytes <= 0 || $sizeBytes > self::MAX_SIZE_BYTES) {
-            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+        $mime = self::normalizeMime($mimeType, $originalName);
+
+        if (self::extensionForMime($mime) === '') {
+            throw new InvalidArgumentException('Unsupported file type.');
         }
 
-        if (self::extensionForMime($mimeType) === '') {
-            throw new InvalidArgumentException('Unsupported file type.');
+        if ($sizeBytes <= 0 || $sizeBytes > self::maxSizeForMime($mime)) {
+            throw new InvalidArgumentException(self::sizeErrorMessage($mime));
         }
 
         return new self(
@@ -128,7 +136,7 @@ final class SubjectFile
             $subjectId,
             basename($originalName),
             $path,
-            $mimeType,
+            $mime,
             $sizeBytes,
             $ocrText,
             null,
@@ -169,6 +177,41 @@ final class SubjectFile
         $mime = strtolower(trim($mimeType));
 
         return isset(self::MIME_EXTENSIONS[$mime]) ? self::MIME_EXTENSIONS[$mime] : '';
+    }
+
+    /**
+     * M4A is an MP4 container, so fileinfo/libmagic report `video/mp4` (and
+     * some clients send `application/octet-stream`). The extension is the only
+     * reliable hint: normalize it to the canonical audio MIME so the file is
+     * whitelisted, plays in the audio tab and keeps the larger size limit.
+     */
+    public static function normalizeMime(string $mimeType, string $originalName = ''): string
+    {
+        $mime = strtolower(trim($mimeType));
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+        if ($extension === 'm4a') {
+            return 'audio/mp4';
+        }
+
+        if ($extension === 'mp3' && ($mime === '' || $mime === 'audio/mp3' || $mime === 'video/mp3')) {
+            return 'audio/mpeg';
+        }
+
+        return $mime;
+    }
+
+    public static function maxSizeForMime(string $mimeType): int
+    {
+        return self::isAudioMime($mimeType) ? self::MAX_AUDIO_SIZE_BYTES : self::MAX_SIZE_BYTES;
+    }
+
+    public static function sizeErrorMessage(string $mimeType): string
+    {
+        return sprintf(
+            'File size must be between 1 byte and %d MB.',
+            (int) (self::maxSizeForMime($mimeType) / (1024 * 1024))
+        );
     }
 
     public static function isImageMime(string $mimeType): bool

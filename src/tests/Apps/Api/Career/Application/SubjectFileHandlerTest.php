@@ -218,6 +218,73 @@ test('la subida de un audio no encola Markdown y queda sin estado', function (st
     'm4a' => ['clase.m4a', 'audio/mp4'],
 ]);
 
+test('un audio de 44 MB se sube aunque el cliente informe video/mp4', function (): void {
+    [$subject, $files, , $upload] = subjectFileUploadFixture();
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-audio-');
+    $size = 46652022; // Tamaño real de una grabación de prueba (44,5 MB).
+
+    try {
+        $file = $upload->handle(new UploadSubjectFileCommand(
+            $subject->id(),
+            $temporary,
+            'edi1808.m4a',
+            'video/mp4',
+            $size
+        ));
+
+        expect($file->sizeBytes())->toBe($size);
+        expect($file->mimeType())->toBe('audio/mp4');
+        expect($file->isAudio())->toBeTrue();
+        expect($files->findById($file->id())->mimeType())->toBe('audio/mp4');
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+});
+
+test('un archivo que no es audio sigue limitado a 10 MB', function (): void {
+    [$subject, , , $upload] = subjectFileUploadFixture();
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-file-');
+
+    try {
+        expect(function () use ($upload, $subject, $temporary): void {
+            $upload->handle(new UploadSubjectFileCommand(
+                $subject->id(),
+                $temporary,
+                'apunte.pdf',
+                'application/pdf',
+                SubjectFile::MAX_SIZE_BYTES + 1
+            ));
+        })->toThrow(InvalidArgumentException::class);
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+});
+
+test('un audio de mas de 100 MB se rechaza', function (): void {
+    [$subject, , , $upload] = subjectFileUploadFixture();
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-audio-');
+
+    try {
+        expect(function () use ($upload, $subject, $temporary): void {
+            $upload->handle(new UploadSubjectFileCommand(
+                $subject->id(),
+                $temporary,
+                'clase.m4a',
+                'audio/mp4',
+                SubjectFile::MAX_AUDIO_SIZE_BYTES + 1
+            ));
+        })->toThrow(InvalidArgumentException::class);
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+});
+
 test('no se encola Markdown para un audio', function (): void {
     $careers = new InMemoryCareerRepository();
     $subjects = new InMemorySubjectRepository();

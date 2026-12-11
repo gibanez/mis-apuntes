@@ -79,8 +79,10 @@ final class UploadSubjectFileHandler
             }
         }
 
-        if ($command->sizeBytes <= 0 || $command->sizeBytes > SubjectFile::MAX_SIZE_BYTES) {
-            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+        $mimeType = SubjectFile::normalizeMime($command->mimeType, $command->originalName);
+
+        if ($command->sizeBytes <= 0 || $command->sizeBytes > SubjectFile::maxSizeForMime($mimeType)) {
+            throw new InvalidArgumentException(SubjectFile::sizeErrorMessage($mimeType));
         }
 
         if ($command->temporaryPath === '' || !is_file($command->temporaryPath)) {

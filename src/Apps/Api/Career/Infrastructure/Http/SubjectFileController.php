@@ -376,14 +376,17 @@ final class SubjectFileController
         $temporaryPath = (string) $file['tmp_name'];
         $originalName = (string) $file['name'];
         $sizeBytes = (int) $file['size'];
-        $mimeType = isset($file['type']) ? (string) $file['type'] : '';
+        $mimeType = SubjectFile::normalizeMime(
+            isset($file['type']) ? (string) $file['type'] : '',
+            $originalName
+        );
 
         if ($temporaryPath === '' || $originalName === '') {
             throw new InvalidArgumentException('A file is required.');
         }
 
-        if ($sizeBytes <= 0 || $sizeBytes > SubjectFile::MAX_SIZE_BYTES) {
-            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+        if ($sizeBytes <= 0 || $sizeBytes > SubjectFile::maxSizeForMime($mimeType)) {
+            throw new InvalidArgumentException(SubjectFile::sizeErrorMessage($mimeType));
         }
 
         return [

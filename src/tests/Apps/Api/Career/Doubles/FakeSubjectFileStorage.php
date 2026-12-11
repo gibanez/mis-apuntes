@@ -23,6 +23,7 @@ final class FakeSubjectFileStorage implements SubjectFileStorageInterface
         string $mimeType,
         int $sizeBytes
     ): StoredSubjectFile {
+        $mimeType = SubjectFile::normalizeMime($mimeType, $originalName);
         $extension = SubjectFile::extensionForMime($mimeType);
         $path = 'media/subjects/' . $subjectId . '/fake.' . $extension;
         $this->stored[] = $path;

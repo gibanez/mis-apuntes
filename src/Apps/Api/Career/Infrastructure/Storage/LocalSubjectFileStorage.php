@@ -27,7 +27,9 @@ final class LocalSubjectFileStorage implements SubjectFileStorageInterface
         $detectedMime = function_exists('mime_content_type')
             ? (string) mime_content_type($temporaryPath)
             : $mimeType;
-        $mime = $detectedMime !== '' ? $detectedMime : $mimeType;
+        // The server-side detection wins, but M4A arrives as `video/mp4`:
+        // normalize by extension before choosing the whitelist entry.
+        $mime = SubjectFile::normalizeMime($detectedMime !== '' ? $detectedMime : $mimeType, $originalName);
         $extension = SubjectFile::extensionForMime($mime);
 
         if ($extension === '') {
