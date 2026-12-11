@@ -37,6 +37,8 @@ OpenCode **no lee `CLAUDE.md`**: lee **`AGENTS.md`**. Por eso las convenciones g
 
 Requisitos: PHP 8.2 (`config.platform.php = 8.2.0` en `composer.json`), Composer, un servidor MySQL 5.7+/8.x y las extensiones `pdo_mysql`, `mbstring`, `openssl`. Verificado con PHP 8.2.36 + MySQL 8.0.46.
 
+Sin servidor MySQL, el desarrollo local puede usar SQLite con `DB_DRIVER=sqlite` en `.env` (las migraciones de esa base viven en `database/sqlite_migrations/`; el archivo default es `storage/database.sqlite`). MySQL sigue siendo el motor por defecto y el de producción.
+
 ```powershell
 cd C:\Users\German\Documents\mis-apuntes
 composer install

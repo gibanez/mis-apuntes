@@ -15,7 +15,7 @@
 ## Stack
 
 - **PHP:** objetivo 8.2 (`config.platform.php = 8.2.0` en `composer.json`); verificado con PHP 8.2.36 (lint, Pest, platform checks) y también con PHP 8.5.10. El código conserva un estilo simple (sin enums ni union types) por hábito, no por restricción del runtime.
-- **Base de datos:** MySQL 8.x (probado en 8.0.46), migrada con Phinx; charset `utf8mb4`, collation `utf8mb4_unicode_ci`. La conexión se lee de `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`), sin archivos de base de datos en `storage/`.
+- **Base de datos:** MySQL 8.x (probado en 8.0.46), migrada con Phinx; charset `utf8mb4`, collation `utf8mb4_unicode_ci`. La conexión se lee de `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`). **MySQL es el default y el motor de producción**; con `DB_DRIVER=sqlite` el proyecto usa SQLite en un archivo local (`DB_PATH`, default `storage/database.sqlite`) para trabajar sin servidor MySQL.
 - **Frontends:** sitio en HTML + CSS + JS sin build, servido bajo `/site`; panel SPA en Vue 3 + Element Plus + Pinia + Vue Router + axios, con fuente en `frontend/` y build Vite directo en `public/` (dueño de la raíz `/`).
 - **Hosting / deploy:** `php -S localhost:9980 -t public dev-router.php` para desarrollo (el router manda `no-store` para HTML/JS/CSS y mantiene el fallback SPA; Apache no lo usa); Apache con `public/.htaccess` para producción.
 
@@ -190,6 +190,15 @@ Rutas de salud: `GET /api/ping`.
 - `phinx.php` crea la BD si falta antes de abrir `phinxlog` (sólo para comandos que conectan); la primera migración repite el `CREATE DATABASE IF NOT EXISTS` de forma idempotente y `down()` es irreversible para no borrar datos. `database/create_database.php` es un atajo opcional.
 - Comandos: `vendor/bin/phinx migrate`, `vendor/bin/phinx rollback`, `vendor/bin/phinx status`.
 
+### SQLite para desarrollo local (opcional)
+
+- `DB_DRIVER=sqlite` (default `mysql`) cambia el motor sin tocar código: `Shared\Persistence\DatabaseConnection` elige `MysqlConnection` o `SqliteConnection` y el contenedor bindea `\PDO::class` contra esa fachada. Un `DB_DRIVER` desconocido lanza una excepción al arrancar (no cae en silencio a MySQL).
+- SQLite tiene **su propia carpeta de migraciones** (`database/sqlite_migrations/`) con una única migración `20261210120000_create_sqlite_schema` que crea el esquema completo (mismas tablas, columnas, índices únicos e FKs) y siembra el admin y las páginas. Las migraciones de `database/migrations/` son MySQL-específicas (`AUTO_INCREMENT`, `MODIFY COLUMN`, `information_schema`), por eso `phinx.php` elige la carpeta según `DB_DRIVER`; una base nunca ve las dos.
+- `seq`: MySQL lo resuelve con `AUTO_INCREMENT`; en SQLite es un `INTEGER` que completa un trigger `AFTER INSERT` con `NEW.rowid`, así los repositorios siguen usando `ORDER BY seq` sin cambios.
+- El dialecto MySQL de los repositorios se traduce en PHP dentro de `SqlitePdo` (subclase de PDO) con `SqliteQueryTranslator`: `ON DUPLICATE KEY UPDATE col = VALUES(col)` → `ON CONFLICT DO UPDATE SET col = excluded.col`, `INSERT IGNORE` → `INSERT OR IGNORE`, `CONCAT_WS(' ', a, b)` → `(a || ' ' || b)`. Los 13 repositorios `Mysql*Repository.php` no se duplicaron ni se tocaron.
+- Flujo local: `.env` con `DB_DRIVER=sqlite` y `DB_PATH=storage/database.sqlite` (ignorado por git) → `php vendor/bin/phinx migrate` (crea el archivo y el esquema) → `php -S localhost:9980 -t public`. `phinx rollback -t 0` vuelve a dejar la base vacía.
+- Verificado con un recorrido HTTP completo sobre SQLite (login, carreras/años/materias, secciones y notas, recordatorios, calificaciones, tarjetas de estudio, búsqueda, subida/descarga con `Range` y cola de Markdown, borrados en cascada) y con la suite de Pest.
+
 ## Decisiones y patrones propios
 
 - El panel es una **SPA con Vue 3 + Element Plus**: es la app principal en `/`, usa Vue Router en history mode y consume la API con axios. El menú es Dashboard / Mis materias / Configuración / Mi perfil (Mis carreras salió del menú y se abre desde Configuración; no se migraron Páginas/Consultas al nuevo front). Configuración no tiene submenú: abre una pantalla con una card por ítem (Años de cursada y Carreras), cada una con descripción y link a su ABM. Las materias son la vista principal: `/` y el catch-all redirigen a `/subjects`, lo mismo que el login y el registro.
@@ -237,6 +246,7 @@ Rutas de salud: `GET /api/ping`.
 
 - **Calificaciones independientes de los recordatorios**: la nota del recordatorio sigue siendo un campo simple de ese evento; cuando se quiere registrar varias notas con fecha, descripción y fotos (por ejemplo, un examen y su recuperatorio), se usa `SubjectGrade`. Es sub-entidad de `Subject` en `Career`, con su tabla y una de unión a `subject_files`, así que las imágenes siguen siendo archivos de la materia y pueden aparecer en varias calificaciones. `SubjectGradeInput` valida en `Application` la pertenencia y el MIME (sólo imágenes) y el controller traduce a 404/422; alta y edición son transaccionales y reemplazan los `fileIds` completos.
 - **Superficie de trabajo compartida**: `.workspace-card` en `frontend/src/styles/main.css` concentra el borde/radio (14 px) y el padding (20 px, 12 px en móvil) del detalle de materia y del detalle de sección (`shadow="never"`). En ambos se usan tabs con borde (`el-tabs type="border-card"`) y el toolbar del detalle de sección vive **dentro** de la card, para que las dos pantallas se vean como el mismo contenedor al navegar.
+- **SQLite es una opción de configuración, no un fork**: el motor se elige con `DB_DRIVER` y siempre gana MySQL por defecto, así que producción (Docker + `mariadb:11`) no cambia. En vez de duplicar los 13 repositorios o mantener dos dialectos en el código, un PDO de SQLite traduce en PHP los tres constructs MySQL que usan (`ON DUPLICATE KEY UPDATE`, `INSERT IGNORE`, `CONCAT_WS`). El esquema de SQLite vive en su propia carpeta de migraciones (`database/sqlite_migrations/`) con `seq` resuelto por trigger, de modo que los repositorios y el orden por `seq` funcionan igual en ambos motores. Si se agrega una tabla o columna, hay que actualizar las dos carpetas de migraciones: la MySQL y el esquema SQLite.
 
 ## Deploy
 
@@ -257,6 +267,7 @@ Rutas de salud: `GET /api/ping`.
 - Los tres servicios PHP comparten el bind mount `/srv/apps/mis-apuntes:/var/www/html`; por eso el código se actualiza con `git pull` en el server sin reconstruir imágenes (no hay `Dockerfile`).
 - **Límites de subida**: la imagen stock trae `upload_max_filesize=2M` / `post_max_size=8M`, aunque la app acepte hasta 10 MB. `docker/php-uploads.ini` los sube a `10M` / `12M` (el `post_max_size` lleva margen para el overhead del multipart y queda alineado con `client_max_body_size 12m` de nginx) y se monta en el servicio `php` como `/usr/local/etc/php/conf.d/zz-uploads.ini:ro`. Un `docker exec ... echo ... > conf.d/zz-uploads.ini` sirve de hotfix, pero se pierde al recrear el container; el mount es el fix persistente. Para verificar: `docker exec mis-apuntes-php php -r "echo ini_get('upload_max_filesize'), PHP_EOL;"` → `10M`.
 - Migraciones en el server: `docker exec mis-apuntes-php php vendor/bin/phinx migrate` y `... phinx status` (el `phinxlog` queda en la base del container `db`).
+- **SQLite no afecta al server**: el `.env` de producción no define `DB_DRIVER`, así que `DatabaseConnection` usa MySQL como siempre y `phinx.php` toma la carpeta `database/migrations/`. No hace falta correr nada extra al desplegar este cambio.
 
 ## Gotchas
 
@@ -270,6 +281,10 @@ Rutas de salud: `GET /api/ping`.
 - Si se cambia el usuario semilla, actualizar también la leyenda del login en `frontend/src/views/LoginView.vue` y recompilar.
 - Phinx con MySQL exige que la columna declarada como `primary_key` sea `NOT NULL`: en las migraciones de creación el `id` lleva `'null' => false`.
 - `VALUES(campo)` en `ON DUPLICATE KEY UPDATE` está deprecado en MySQL 8.0.20 pero sigue funcionando; se mantuvo por compatibilidad con MySQL 5.7.
+- `SqlitePdo` sobrescribe `prepare`/`query`/`exec` de `PDO` y por eso declara `PDOStatement|false` y `mixed ...$args`: son **tipos de unión obligatorios** para ser compatible con la firma del padre en PHP 8, la única excepción al estilo simple del proyecto. El resto del código sigue sin union types.
+- Con `DB_DRIVER=sqlite` el archivo `storage/database.sqlite` lo crea `phinx migrate`; si se cambia de motor, la base SQLite se borra/recrea con `phinx rollback -t 0` o borrando el archivo (está en `.gitignore`). El `storage/database.sqlite` local no se commitea.
+- `DB_DRIVER` con un valor desconocido (`DB_DRIVER=postgres`, un typo) lanza una excepción al arrancar en lugar de caer a MySQL en silencio.
+- Si se agrega una migración MySQL nueva, el esquema SQLite **no se actualiza solo**: hay que sumar la tabla/columna equivalente en `database/sqlite_migrations/20261210120000_create_sqlite_schema.php` (o un nuevo archivo en esa carpeta) para que el desarrollo local siga funcionando.
 - `PDO::ATTR_EMULATE_PREPARES => false`: los placeholders con nombre deben ser únicos en cada query (esta base ya los usa una sola vez por parámetro).
 - Al pasar el platform a PHP 8.2 se actualizaron `symfony/config` a 6.4.50 y `symfony/filesystem` a 7.4.23 (esta última exige PHP >= 8.2) para eliminar dos advisories; `composer audit` queda limpio.
 - Verificación PHP 8.2 sin tocar la BD: lint de todo `src/` y migraciones, `vendor/bin/pest`, `composer check-platform-reqs` y `vendor/bin/phinx --version`.
