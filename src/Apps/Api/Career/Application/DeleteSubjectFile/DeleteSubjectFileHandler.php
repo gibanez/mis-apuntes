@@ -34,5 +34,9 @@ final class DeleteSubjectFileHandler
 
         $this->files->delete($file->id());
         $this->storage->delete($file->path());
+
+        if ($file->pdfPath() !== null) {
+            $this->storage->delete($file->pdfPath());
+        }
     }
 }

@@ -32,7 +32,7 @@ async function submit() {
 
   try {
     await auth.register(form.name.trim(), form.email.trim().toLowerCase(), form.password)
-    router.replace('/subjects')
+    router.replace('/dashboard')
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'No se pudo crear la cuenta.'
     ElMessage.error(error.value)

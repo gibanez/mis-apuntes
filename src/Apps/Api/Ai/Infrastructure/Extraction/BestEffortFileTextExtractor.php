@@ -8,6 +8,7 @@ use Gaby\Apps\Api\Ai\Domain\Exception\FileTextExtractionException;
 use Gaby\Apps\Api\Ai\Domain\FileTextExtractorInterface;
 use Gaby\Apps\Api\Career\Domain\OcrTextExtractorInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
+use Gaby\Apps\Api\Career\Domain\SubjectFileStorageInterface;
 use Gaby\Shared\Config\Env;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -34,9 +35,13 @@ final class BestEffortFileTextExtractor implements FileTextExtractorInterface
     /** @var OcrTextExtractorInterface */
     private $ocr;
 
-    public function __construct(OcrTextExtractorInterface $ocr)
+    /** @var SubjectFileStorageInterface */
+    private $storage;
+
+    public function __construct(OcrTextExtractorInterface $ocr, SubjectFileStorageInterface $storage)
     {
         $this->ocr = $ocr;
+        $this->storage = $storage;
     }
 
     public function extract(SubjectFile $file, string $absolutePath): string
@@ -65,11 +70,35 @@ final class BestEffortFileTextExtractor implements FileTextExtractorInterface
             return $this->extractPdf($absolutePath);
         }
 
+        if (SubjectFile::isWordMime($mime)) {
+            return $this->extractWord($file, $absolutePath, $mime);
+        }
+
         if (in_array($mime, $this->officeMimes(), true)) {
             return $this->extractOffice($absolutePath, $mime);
         }
 
         throw FileTextExtractionException::unsupported($file->mimeType());
+    }
+
+    /**
+     * Word files are read from the PDF generated on upload: it preserves the
+     * layout and pdftotext handles it. OOXML documents (docx) still work with
+     * ZipArchive when the converter is disabled; legacy .doc needs the PDF.
+     */
+    private function extractWord(SubjectFile $file, string $absolutePath, string $mime): string
+    {
+        if ($file->pdfPath() !== null) {
+            return $this->extractPdf($this->storage->absolutePath($file->pdfPath()));
+        }
+
+        if ($mime === SubjectFile::MIME_DOCX) {
+            return $this->extractOffice($absolutePath, $mime);
+        }
+
+        throw FileTextExtractionException::failed(
+            'The .doc file needs PDF conversion, which is not available in this environment.'
+        );
     }
 
     private function extractPlainText(string $absolutePath): string

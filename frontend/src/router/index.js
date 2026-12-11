@@ -33,7 +33,7 @@ const router = createRouter({
     {
       path: '/',
       component: AppLayout,
-      redirect: '/subjects',
+      redirect: '/dashboard',
       children: [
         { path: 'dashboard', name: 'dashboard', component: DashboardView },
         { path: 'subjects', name: 'subjects', component: SubjectsView },
@@ -75,7 +75,7 @@ const router = createRouter({
         { path: 'profile', name: 'profile', component: ProfileView },
       ],
     },
-    { path: '/:pathMatch(.*)*', redirect: '/subjects' },
+    { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
   ],
 })
 
@@ -84,7 +84,7 @@ router.beforeEach((to) => {
 
   if (to.meta.public) {
     if (auth.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
-      return { path: '/subjects' }
+      return { path: '/dashboard' }
     }
     return true
   }

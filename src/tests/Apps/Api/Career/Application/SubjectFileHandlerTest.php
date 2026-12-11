@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Gaby\Apps\Api\Career\Application\DeleteSubjectFile\DeleteSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\DeleteSubjectFile\DeleteSubjectFileHandler;
+use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfHandler;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileHandler;
 use Gaby\Apps\Api\Career\Application\EnqueueSubjectFileMarkdown\EnqueueSubjectFileMarkdownCommand;
@@ -16,6 +17,7 @@ use Gaby\Apps\Api\Career\Domain\Subject;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
 use Gaby\Apps\Api\Career\Domain\SubjectSection;
 use Gaby\Tests\Apps\Api\Career\Doubles\FakeSubjectFileMarkdownEnqueuer;
+use Gaby\Tests\Apps\Api\Career\Doubles\FakeDocumentToPdfConverter;
 use Gaby\Tests\Apps\Api\Career\Doubles\FakeSubjectFileStorage;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemoryCareerRepository;
 use Gaby\Tests\Apps\Api\Career\Doubles\InMemorySubjectFileRepository;
@@ -86,6 +88,102 @@ test('la subida encola la generación de Markdown en segundo plano', function ()
 
         expect($enqueuer->enqueued)->toBe([$file->id()]);
         expect($files->findById($file->id())->aiMarkdownStatus())->toBe('pending');
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+});
+
+test('la subida de un Word guarda el PDF generado cuando hay conversor', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Carrera');
+    $careers->save($career);
+    $subject = Subject::create($career->id(), 'Materia I');
+    $subjects->save($subject);
+
+    $files = new InMemorySubjectFileRepository();
+    $sections = new InMemorySubjectSectionRepository();
+    $storage = new FakeSubjectFileStorage();
+    $enqueuer = new FakeSubjectFileMarkdownEnqueuer();
+    $pdfConverter = new ConvertSubjectFileToPdfHandler(
+        $files,
+        $storage,
+        new FakeDocumentToPdfConverter()
+    );
+
+    $upload = new UploadSubjectFileHandler(
+        $subjects,
+        $files,
+        $sections,
+        $storage,
+        $enqueuer,
+        null,
+        $pdfConverter
+    );
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-docx-');
+
+    try {
+        $file = $upload->handle(new UploadSubjectFileCommand(
+            $subject->id(),
+            $temporary,
+            'apunte.docx',
+            SubjectFile::MIME_DOCX,
+            2048
+        ));
+
+        expect($file->pdfPath())->not->toBeNull();
+        expect($files->findById($file->id())->pdfPath())->toBe($file->pdfPath());
+        expect($enqueuer->enqueued)->toBe([$file->id()]);
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+});
+
+test('la subida sigue funcionando si el conversor de PDF falla', function (): void {
+    $careers = new InMemoryCareerRepository();
+    $subjects = new InMemorySubjectRepository();
+    $career = Career::create('Carrera');
+    $careers->save($career);
+    $subject = Subject::create($career->id(), 'Materia I');
+    $subjects->save($subject);
+
+    $files = new InMemorySubjectFileRepository();
+    $sections = new InMemorySubjectSectionRepository();
+    $storage = new FakeSubjectFileStorage();
+    $enqueuer = new FakeSubjectFileMarkdownEnqueuer();
+    $pdfConverter = new ConvertSubjectFileToPdfHandler(
+        $files,
+        $storage,
+        new FakeDocumentToPdfConverter(true, true)
+    );
+
+    $upload = new UploadSubjectFileHandler(
+        $subjects,
+        $files,
+        $sections,
+        $storage,
+        $enqueuer,
+        null,
+        $pdfConverter
+    );
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-doc-');
+
+    try {
+        $file = $upload->handle(new UploadSubjectFileCommand(
+            $subject->id(),
+            $temporary,
+            'apunte.doc',
+            SubjectFile::MIME_DOC,
+            2048
+        ));
+
+        expect($file->pdfPath())->toBeNull();
+        expect($files->findById($file->id()))->not->toBeNull();
+        expect($enqueuer->enqueued)->toBe([$file->id()]);
     } finally {
         if (is_file($temporary)) {
             unlink($temporary);

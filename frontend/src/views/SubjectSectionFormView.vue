@@ -181,6 +181,11 @@ function openOriginal(file) {
   originalDialogVisible.value = true
 }
 
+function openPdf(file) {
+  if (!file?.pdfUrl) return
+  window.open(mediaUrl(file.pdfUrl), '_blank', 'noopener')
+}
+
 async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {
@@ -521,6 +526,15 @@ async function onFileUploaded() {
                 </el-tag>
               </div>
               <div class="section-file-actions">
+                <el-button
+                  v-if="file.pdfUrl"
+                  text
+                  type="primary"
+                  size="small"
+                  @click="openPdf(file)"
+                >
+                  Ver PDF
+                </el-button>
                 <el-button
                   text
                   type="primary"

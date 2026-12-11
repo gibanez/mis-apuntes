@@ -18,7 +18,7 @@ async function submit() {
   error.value = ''
   try {
     await auth.login(form.email.trim(), form.password)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/subjects'
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
     router.replace(redirect)
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'No se pudo iniciar sesión.'

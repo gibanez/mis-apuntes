@@ -74,3 +74,39 @@ it('does not enqueue a second task while one is already pending', function (): v
     expect($second->id())->toBe($first->id());
     expect($tasks->findPending(10))->toHaveCount(1);
 });
+
+it('keeps the generated PDF path after processing the markdown task', function (): void {
+    $pdfPath = 'media/subjects/subject-1/apunte.pdf';
+    $files = new InMemorySubjectFileRepository();
+    $file = SubjectFile::fromPersistence(
+        'file-1',
+        'subject-1',
+        'apunte.docx',
+        'media/subjects/subject-1/apunte.docx',
+        SubjectFile::MIME_DOCX,
+        1024,
+        null,
+        null,
+        SubjectFile::MARKDOWN_STATUS_PENDING,
+        null,
+        $pdfPath
+    );
+    $files->save($file);
+
+    $tasks = new InMemoryAiTaskRepository();
+    $transactions = new ImmediateTransactionManager();
+    $enqueue = new EnqueueFileMarkdownHandler($tasks, $files, $transactions);
+    $generate = new GenerateFileMarkdownHandler(
+        $files,
+        new FakeSubjectFileStorage(),
+        new FakeFileTextExtractor('Contenido.'),
+        new FakeMarkdownConverter('# Apunte')
+    );
+    $process = new ProcessAiTasksHandler($tasks, $files, $generate, $transactions);
+
+    $enqueue->handle(new EnqueueFileMarkdownCommand($file->id()));
+    $process->handle(new ProcessAiTasksCommand(3));
+
+    expect($files->findById($file->id())->pdfPath())->toBe($pdfPath);
+    expect($files->findById($file->id())->aiMarkdown())->toBe('# Apunte');
+});

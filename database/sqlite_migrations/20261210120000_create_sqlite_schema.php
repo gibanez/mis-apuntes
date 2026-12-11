@@ -202,6 +202,7 @@ final class CreateSqliteSchema extends AbstractMigration
                 subject_id TEXT NOT NULL,
                 original_name TEXT NOT NULL,
                 stored_path TEXT NOT NULL,
+                pdf_path TEXT,
                 mime_type TEXT NOT NULL,
                 size_bytes INTEGER NOT NULL,
                 ocr_text TEXT,

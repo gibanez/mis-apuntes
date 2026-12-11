@@ -60,6 +60,13 @@ services:
     networks:
       - mis_apuntes_internal
 
+  convert:
+    image: gotenberg/gotenberg:8
+    container_name: mis-apuntes-convert
+    restart: unless-stopped
+    networks:
+      - mis_apuntes_internal
+
   worker:
     image: php:8.2-fpm-alpine
     container_name: mis-apuntes-worker

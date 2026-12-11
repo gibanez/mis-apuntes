@@ -66,6 +66,11 @@ function isAudio(file) {
     || /\.(mp3|m4a)$/i.test(String(file.name || ''))
 }
 
+function openPdf(file) {
+  if (!file?.pdfUrl) return
+  window.open(mediaUrl(file.pdfUrl), '_blank', 'noopener')
+}
+
 function subjectLabel(subject) {
   return subject.careerName ? `${subject.name} · ${subject.careerName}` : subject.name
 }
@@ -403,6 +408,15 @@ onUnmounted(stopPolling)
           <el-icon><Document /></el-icon>
           <a :href="mediaUrl(file.url)" target="_blank" rel="noopener">{{ file.originalName }}</a>
           <span class="empty-hint">{{ formatSize(file.sizeBytes) }}</span>
+          <el-button
+            v-if="file.pdfUrl"
+            text
+            type="primary"
+            size="small"
+            @click="openPdf(file)"
+          >
+            Ver PDF
+          </el-button>
           <el-tag v-if="markdownLabel(file.aiMarkdownStatus)" size="small" :type="markdownTagType(file.aiMarkdownStatus)">
             {{ markdownLabel(file.aiMarkdownStatus) }}
           </el-tag>

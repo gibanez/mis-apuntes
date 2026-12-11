@@ -85,14 +85,15 @@ final class MysqlSubjectFileRepository implements SubjectFileRepositoryInterface
     {
         $statement = $this->pdo->prepare(
             'INSERT INTO subject_files
-                (id, subject_id, original_name, stored_path, mime_type, size_bytes, ocr_text,
+                (id, subject_id, original_name, stored_path, pdf_path, mime_type, size_bytes, ocr_text,
                  ai_markdown, ai_markdown_status, ai_markdown_error)
              VALUES
-                (:id, :subject_id, :original_name, :stored_path, :mime_type, :size_bytes, :ocr_text,
+                (:id, :subject_id, :original_name, :stored_path, :pdf_path, :mime_type, :size_bytes, :ocr_text,
                  :ai_markdown, :ai_markdown_status, :ai_markdown_error)
              ON DUPLICATE KEY UPDATE
                 original_name = VALUES(original_name),
                 stored_path = VALUES(stored_path),
+                pdf_path = VALUES(pdf_path),
                 mime_type = VALUES(mime_type),
                 size_bytes = VALUES(size_bytes),
                 ocr_text = VALUES(ocr_text),
@@ -106,6 +107,7 @@ final class MysqlSubjectFileRepository implements SubjectFileRepositoryInterface
             'subject_id' => $file->subjectId(),
             'original_name' => $file->originalName(),
             'stored_path' => $file->path(),
+            'pdf_path' => $file->pdfPath(),
             'mime_type' => $file->mimeType(),
             'size_bytes' => $file->sizeBytes(),
             'ocr_text' => $file->ocrText(),
@@ -140,7 +142,8 @@ final class MysqlSubjectFileRepository implements SubjectFileRepositoryInterface
                 : null,
             isset($row['ai_markdown_error']) && $row['ai_markdown_error'] !== null
                 ? (string) $row['ai_markdown_error']
-                : null
+                : null,
+            isset($row['pdf_path']) && $row['pdf_path'] !== null ? (string) $row['pdf_path'] : null
         );
     }
 }

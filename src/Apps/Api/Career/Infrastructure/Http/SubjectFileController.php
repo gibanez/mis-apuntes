@@ -119,15 +119,68 @@ final class SubjectFileController
 
         // Audio tags (and iOS Safari in particular) need byte ranges to seek
         // and, in some cases, to play at all.
-        return $this->streamFile($request, $response, $absolutePath, $file);
+        return $this->streamFile(
+            $request,
+            $response,
+            $absolutePath,
+            $file->mimeType(),
+            $file->originalName()
+        );
+    }
+
+    /**
+     * Serves the PDF generated from a Word document. It is a derived artifact
+     * of the same row, so it is only available when the conversion ran.
+     */
+    public function downloadPdf(Request $request, Response $response, array $args): Response
+    {
+        try {
+            $file = $this->ownership->file(
+                $this->userId($request),
+                (string) $args['subjectId'],
+                (string) $args['fileId']
+            );
+        } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
+            return $this->json($response, ['error' => $error->getMessage()], 404);
+        }
+
+        if ($file->pdfPath() === null) {
+            return $this->json($response, ['error' => 'The PDF version is not available.'], 404);
+        }
+
+        $absolutePath = $this->storage->absolutePath($file->pdfPath());
+
+        if (!is_file($absolutePath)) {
+            return $this->json($response, ['error' => 'The PDF version is no longer available.'], 404);
+        }
+
+        return $this->streamFile(
+            $request,
+            $response,
+            $absolutePath,
+            'application/pdf',
+            $this->pdfName($file)
+        );
+    }
+
+    private function pdfName(SubjectFile $file): string
+    {
+        $base = pathinfo($file->originalName(), PATHINFO_FILENAME);
+
+        return ($base === '' ? 'document' : $base) . '.pdf';
     }
 
     /**
      * Serves the file honouring a single `Range` request; anything else falls
      * back to the full body.
      */
-    private function streamFile(Request $request, Response $response, string $absolutePath, SubjectFile $file): Response
-    {
+    private function streamFile(
+        Request $request,
+        Response $response,
+        string $absolutePath,
+        string $mimeType,
+        string $downloadName
+    ): Response {
         $size = (int) filesize($absolutePath);
         $range = ByteRange::parse($request->getHeaderLine('Range'), $size);
 
@@ -151,8 +204,8 @@ final class SubjectFileController
 
         $response = $response
             ->withStatus($status)
-            ->withHeader('Content-Type', $this->contentTypeFor($file->mimeType()))
-            ->withHeader('Content-Disposition', "inline; filename*=UTF-8''" . rawurlencode($file->originalName()))
+            ->withHeader('Content-Type', $this->contentTypeFor($mimeType))
+            ->withHeader('Content-Disposition', "inline; filename*=UTF-8''" . rawurlencode($downloadName))
             ->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Accept-Ranges', 'bytes')
             ->withHeader('Content-Length', (string) $length);

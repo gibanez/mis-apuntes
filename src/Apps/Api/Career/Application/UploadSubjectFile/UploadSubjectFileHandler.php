@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Gaby\Apps\Api\Career\Application\UploadSubjectFile;
 
+use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfCommand;
+use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfHandler;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\Exception\SubjectSectionNotFoundException;
 use Gaby\Apps\Api\Career\Domain\OcrTextExtractorInterface;
@@ -37,13 +39,17 @@ final class UploadSubjectFileHandler
     /** @var SubjectFileMarkdownEnqueuerInterface */
     private $markdownEnqueuer;
 
+    /** @var ConvertSubjectFileToPdfHandler|null */
+    private $pdfConverter;
+
     public function __construct(
         SubjectRepositoryInterface $subjects,
         SubjectFileRepositoryInterface $files,
         SubjectSectionRepositoryInterface $sections,
         SubjectFileStorageInterface $storage,
         SubjectFileMarkdownEnqueuerInterface $markdownEnqueuer,
-        ?OcrTextExtractorInterface $ocr = null
+        ?OcrTextExtractorInterface $ocr = null,
+        ?ConvertSubjectFileToPdfHandler $pdfConverter = null
     ) {
         $this->subjects = $subjects;
         $this->files = $files;
@@ -51,6 +57,7 @@ final class UploadSubjectFileHandler
         $this->storage = $storage;
         $this->markdownEnqueuer = $markdownEnqueuer;
         $this->ocr = $ocr;
+        $this->pdfConverter = $pdfConverter;
     }
 
     public function handle(UploadSubjectFileCommand $command): SubjectFile
@@ -120,6 +127,22 @@ final class UploadSubjectFileHandler
                 $this->sections->linkFile($section->id(), $file->id());
             }
 
+            // The presentation PDF is best-effort: when no converter is
+            // configured (local development) the upload still succeeds.
+            if ($this->pdfConverter !== null) {
+                try {
+                    $converted = $this->pdfConverter->handle(
+                        new ConvertSubjectFileToPdfCommand($file->id())
+                    );
+
+                    if ($converted !== null) {
+                        $file = $converted;
+                    }
+                } catch (Throwable $error) {
+                    // Keep the original file; Markdown extraction may still work.
+                }
+            }
+
             // Background work is requested here; the AI call never blocks the upload.
             if (!$isAudio) {
                 $this->markdownEnqueuer->enqueue($file->id());
@@ -127,6 +150,11 @@ final class UploadSubjectFileHandler
         } catch (Throwable $error) {
             $this->files->delete($file->id());
             $this->storage->delete($stored->path());
+
+            if ($file->pdfPath() !== null) {
+                $this->storage->delete($file->pdfPath());
+            }
+
             throw $error;
         }
 

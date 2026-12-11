@@ -8,6 +8,8 @@ use Gaby\Apps\Api\Ai\Application\GenerateFileMarkdown\GenerateFileMarkdownComman
 use Gaby\Apps\Api\Ai\Application\GenerateFileMarkdown\GenerateFileMarkdownHandler;
 use Gaby\Apps\Api\Ai\Domain\AiTask;
 use Gaby\Apps\Api\Ai\Domain\AiTaskRepositoryInterface;
+use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfCommand;
+use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfHandler;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
 use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
 use Gaby\Shared\Domain\TransactionManagerInterface;
@@ -32,16 +34,21 @@ final class ProcessAiTasksHandler
     /** @var TransactionManagerInterface */
     private $transactions;
 
+    /** @var ConvertSubjectFileToPdfHandler|null */
+    private $pdfConverter;
+
     public function __construct(
         AiTaskRepositoryInterface $tasks,
         SubjectFileRepositoryInterface $files,
         GenerateFileMarkdownHandler $generate,
-        TransactionManagerInterface $transactions
+        TransactionManagerInterface $transactions,
+        ?ConvertSubjectFileToPdfHandler $pdfConverter = null
     ) {
         $this->tasks = $tasks;
         $this->files = $files;
         $this->generate = $generate;
         $this->transactions = $transactions;
+        $this->pdfConverter = $pdfConverter;
     }
 
     /**
@@ -76,11 +83,28 @@ final class ProcessAiTasksHandler
             }
 
             try {
+                // A Word file uploaded before the converter was configured can
+                // still get its PDF here; failures fall back to the extractor.
+                if ($file !== null
+                    && $this->pdfConverter !== null
+                    && SubjectFile::isWordMime($file->mimeType())
+                    && $file->pdfPath() === null
+                ) {
+                    try {
+                        $this->pdfConverter->handle(new ConvertSubjectFileToPdfCommand($file->id()));
+                    } catch (Throwable $conversionError) {
+                        // docx can still be read with ZipArchive.
+                    }
+                }
+
                 $markdown = $this->generate->handle(new GenerateFileMarkdownCommand($task->subjectFileId()));
+                // Reload: the converter may have just persisted pdf_path.
+                $file = $this->files->findById($task->subjectFileId());
                 $this->finish($task, $file, $markdown, null, $now);
                 $summary['succeeded']++;
             } catch (Throwable $error) {
                 $message = $this->shortError($error->getMessage());
+                $file = $this->files->findById($task->subjectFileId());
                 $this->finish($task, $file, $file === null ? null : $file->aiMarkdown(), $message, $now);
                 $summary['failed']++;
             }

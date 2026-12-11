@@ -16,6 +16,9 @@ final class SubjectFile
 {
     public const MAX_SIZE_BYTES = 10485760; // 10 MB
 
+    public const MIME_DOC = 'application/msword';
+    public const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
     public const MARKDOWN_STATUS_PENDING = 'pending';
     public const MARKDOWN_STATUS_PROCESSING = 'processing';
     public const MARKDOWN_STATUS_DONE = 'done';
@@ -74,6 +77,9 @@ final class SubjectFile
     /** @var string|null */
     private $aiMarkdownError;
 
+    /** @var string|null */
+    private $pdfPath;
+
     private function __construct(
         string $id,
         string $subjectId,
@@ -84,7 +90,8 @@ final class SubjectFile
         ?string $ocrText = null,
         ?string $aiMarkdown = null,
         ?string $aiMarkdownStatus = null,
-        ?string $aiMarkdownError = null
+        ?string $aiMarkdownError = null,
+        ?string $pdfPath = null
     ) {
         $this->id = $id;
         $this->subjectId = $subjectId;
@@ -96,6 +103,7 @@ final class SubjectFile
         $this->aiMarkdown = $aiMarkdown;
         $this->aiMarkdownStatus = $aiMarkdownStatus;
         $this->aiMarkdownError = $aiMarkdownError;
+        $this->pdfPath = $pdfPath;
     }
 
     public static function create(
@@ -138,7 +146,8 @@ final class SubjectFile
         ?string $ocrText = null,
         ?string $aiMarkdown = null,
         ?string $aiMarkdownStatus = null,
-        ?string $aiMarkdownError = null
+        ?string $aiMarkdownError = null,
+        ?string $pdfPath = null
     ): self {
         return new self(
             $id,
@@ -150,7 +159,8 @@ final class SubjectFile
             $ocrText,
             $aiMarkdown,
             $aiMarkdownStatus,
-            $aiMarkdownError
+            $aiMarkdownError,
+            $pdfPath
         );
     }
 
@@ -171,6 +181,14 @@ final class SubjectFile
     {
         return strpos(strtolower(trim($mimeType)), 'audio/') === 0
             && self::extensionForMime($mimeType) !== '';
+    }
+
+    /** Legacy .doc and OOXML .docx share the conversion and extraction rules. */
+    public static function isWordMime(string $mimeType): bool
+    {
+        $mime = strtolower(trim($mimeType));
+
+        return $mime === self::MIME_DOC || $mime === self::MIME_DOCX;
     }
 
     public function id(): string
@@ -223,10 +241,32 @@ final class SubjectFile
         return $this->aiMarkdownError;
     }
 
+    public function pdfPath(): ?string
+    {
+        return $this->pdfPath;
+    }
+
+    public function pdfUrl(): ?string
+    {
+        if ($this->pdfPath === null) {
+            return null;
+        }
+
+        return '/api/subjects/' . $this->subjectId . '/files/' . $this->id . '/pdf';
+    }
+
     public function withOcrText(string $text): self
     {
         $copy = clone $this;
         $copy->ocrText = $text;
+
+        return $copy;
+    }
+
+    public function withPdfPath(string $path): self
+    {
+        $copy = clone $this;
+        $copy->pdfPath = $path;
 
         return $copy;
     }
@@ -269,6 +309,7 @@ final class SubjectFile
             'mimeType' => $this->mimeType,
             'sizeBytes' => $this->sizeBytes,
             'isAudio' => $this->isAudio(),
+            'pdfUrl' => $this->pdfUrl(),
             'ocrText' => $this->ocrText,
             'aiMarkdown' => $this->aiMarkdown,
             'aiMarkdownStatus' => $this->aiMarkdownStatus,

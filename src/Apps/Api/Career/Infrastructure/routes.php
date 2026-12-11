@@ -35,6 +35,8 @@ $group->group('', function (RouteCollectorProxy $protected): void {
     $protected->get('/subjects/files', [SubjectFileController::class, 'listAll']);
     $protected->get('/subjects/{subjectId}/files/{fileId}/download', [SubjectFileController::class, 'download'])
         ->setArgument('allowQueryToken', '1');
+    $protected->get('/subjects/{subjectId}/files/{fileId}/pdf', [SubjectFileController::class, 'downloadPdf'])
+        ->setArgument('allowQueryToken', '1');
     $protected->get('/subjects/{subjectId}/files', [SubjectFileController::class, 'list']);
     $protected->post('/subjects/{subjectId}/files', [SubjectFileController::class, 'upload']);
     $protected->delete('/subjects/{subjectId}/files/{fileId}', [SubjectFileController::class, 'delete']);

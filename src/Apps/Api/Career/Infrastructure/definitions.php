@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Gaby\Apps\Api\Career\Domain\CareerRepositoryInterface;
+use Gaby\Apps\Api\Career\Domain\DocumentToPdfConverterInterface;
 use Gaby\Apps\Api\Career\Domain\OcrTextExtractorInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectFileStorageInterface;
@@ -20,6 +21,7 @@ use Gaby\Apps\Api\Career\Infrastructure\Persistence\MysqlSubjectRepository;
 use Gaby\Apps\Api\Career\Infrastructure\Persistence\MysqlSubjectSectionRepository;
 use Gaby\Apps\Api\Career\Infrastructure\Persistence\MysqlSubjectYearGroupRepository;
 use Gaby\Apps\Api\Career\Infrastructure\Persistence\MysqlStudyCardRepository;
+use Gaby\Apps\Api\Career\Infrastructure\Conversion\GotenbergDocumentToPdfConverter;
 use Gaby\Apps\Api\Career\Infrastructure\Ocr\TesseractOcrTextExtractor;
 use Gaby\Apps\Api\Career\Infrastructure\Storage\LocalSubjectFileStorage;
 use function DI\autowire;
@@ -35,4 +37,5 @@ return [
     SubjectYearGroupRepositoryInterface::class => autowire(MysqlSubjectYearGroupRepository::class),
     StudyCardRepositoryInterface::class => autowire(MysqlStudyCardRepository::class),
     OcrTextExtractorInterface::class => autowire(TesseractOcrTextExtractor::class),
+    DocumentToPdfConverterInterface::class => autowire(GotenbergDocumentToPdfConverter::class),
 ];
