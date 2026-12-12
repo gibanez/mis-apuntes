@@ -735,6 +735,19 @@ body,
   white-space: nowrap;
 }
 
+.uploaded-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.uploaded-files-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
 .file-ocr {
   margin-top: 8px;
   border-top: 1px dashed var(--app-border);
@@ -1155,6 +1168,41 @@ body,
   padding: 14px;
 }
 
+.tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1;
+}
+
+.tab-label .el-icon {
+  font-size: 18px;
+}
+
+.tab-label-count {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  min-width: 18px;
+  padding: 2px 5px;
+  text-align: center;
+  border-radius: 999px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .notes-reader {
   display: grid;
   gap: 12px;
@@ -1281,6 +1329,18 @@ body,
     padding: 0 12px;
   }
 
+  .detail-tabs .el-tabs__item {
+    padding: 0 10px;
+  }
+
+  .detail-tabs .el-tabs__item .el-icon {
+    font-size: 16px;
+  }
+
+  .detail-tabs .tab-label {
+    gap: 4px;
+  }
+
   .app-user {
     gap: 6px;
   }
@@ -1318,8 +1378,14 @@ body,
     flex-basis: calc(100% - 30px);
   }
 
-  .uploaded-file .el-button {
-    margin-left: auto;
+  .uploaded-file-actions {
+    gap: 2px;
+  }
+
+  .uploaded-file-actions .el-button {
+    margin-left: 0;
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .detail-actions,

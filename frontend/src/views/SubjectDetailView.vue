@@ -42,6 +42,9 @@ const subjectAudios = computed(() =>
     (file) => file.isAudio || String(file.mimeType || '').toLowerCase().startsWith('audio/'),
   ),
 )
+const subjectDocuments = computed(() => store.files.filter(
+  (file) => !file.isAudio && !String(file.mimeType || '').toLowerCase().startsWith('audio/'),
+))
 
 const loading = ref(false)
 const editVisible = ref(false)
@@ -467,7 +470,15 @@ async function removeGrade(grade) {
 
       <el-tabs v-model="activeTab" type="border-card" class="detail-tabs workspace-tabs">
         <el-tab-pane name="sections">
-          <template #label><span>Secciones de Estudio</span></template>
+          <template #label>
+            <el-tooltip content="Secciones de Estudio" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><Collection /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ store.sections.length }}</span>
+                <span class="sr-only">Secciones de Estudio ({{ store.sections.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
 
           <div class="workspace-section-toolbar">
             <span>{{ store.sections.length }} {{ store.sections.length === 1 ? 'sección' : 'secciones' }}</span>
@@ -523,7 +534,15 @@ async function removeGrade(grade) {
         </el-tab-pane>
 
         <el-tab-pane name="files">
-          <template #label><span>Archivos Generales</span></template>
+          <template #label>
+            <el-tooltip content="Archivos Generales" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><FolderOpened /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ subjectDocuments.length }}</span>
+                <span class="sr-only">Archivos Generales ({{ subjectDocuments.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
           <SubjectFileUploader
             :subjects="store.subjects"
             :subject-id="subjectId"
@@ -532,12 +551,28 @@ async function removeGrade(grade) {
         </el-tab-pane>
 
         <el-tab-pane name="audios">
-          <template #label><span>Audios ({{ subjectAudios.length }})</span></template>
+          <template #label>
+            <el-tooltip content="Audios" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><Headset /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ subjectAudios.length }}</span>
+                <span class="sr-only">Audios ({{ subjectAudios.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
           <SubjectAudioUploader :subject-id="subjectId" />
         </el-tab-pane>
 
         <el-tab-pane name="reminders">
-          <template #label><span>Recordatorios ({{ store.reminders.length }})</span></template>
+          <template #label>
+            <el-tooltip content="Recordatorios" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><Bell /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ store.reminders.length }}</span>
+                <span class="sr-only">Recordatorios ({{ store.reminders.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
 
           <div class="workspace-section-toolbar">
             <span>
@@ -618,7 +653,15 @@ async function removeGrade(grade) {
         </el-tab-pane>
 
         <el-tab-pane name="grades">
-          <template #label><span>Calificaciones</span></template>
+          <template #label>
+            <el-tooltip content="Calificaciones" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><Medal /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ store.grades.length }}</span>
+                <span class="sr-only">Calificaciones ({{ store.grades.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
 
           <div class="workspace-section-toolbar">
             <span>
@@ -681,7 +724,15 @@ async function removeGrade(grade) {
         </el-tab-pane>
 
         <el-tab-pane name="review">
-          <template #label><span>Repaso ({{ dueCards.length }})</span></template>
+          <template #label>
+            <el-tooltip content="Repaso" placement="top" :show-after="600">
+              <span class="tab-label">
+                <el-icon aria-hidden="true"><Reading /></el-icon>
+                <span class="tab-label-count" aria-hidden="true">{{ dueCards.length }}</span>
+                <span class="sr-only">Repaso ({{ dueCards.length }})</span>
+              </span>
+            </el-tooltip>
+          </template>
 
           <div class="workspace-section-toolbar">
             <span>

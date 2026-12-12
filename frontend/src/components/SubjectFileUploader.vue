@@ -19,6 +19,7 @@ const POLL_INTERVAL_MS = 6000
 const MAX_POLL_TICKS = 20
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const MAX_LISTED_FILES = 5
+const PAGE_SIZE = 10
 
 const fileInput = ref(null)
 const dragging = ref(false)
@@ -30,12 +31,20 @@ const uploadProgress = ref({ done: 0, total: 0 })
 const extractingId = ref(null)
 const markdownId = ref(null)
 const files = ref([])
+const page = ref(1)
+const originalDialogVisible = ref(false)
+const activeOriginalFile = ref(null)
 
 let pollTimer = null
 let pollInFlight = false
 let pollTicks = 0
 
 const sortedFiles = computed(() => files.value.filter((file) => !isAudio(file)).reverse())
+const totalPages = computed(() => Math.max(1, Math.ceil(sortedFiles.value.length / PAGE_SIZE)))
+const pagedFiles = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE
+  return sortedFiles.value.slice(start, start + PAGE_SIZE)
+})
 const pendingMarkdown = computed(() => files.value.some((file) => (
   file.aiMarkdownStatus === 'pending' || file.aiMarkdownStatus === 'processing'
 )))
@@ -69,6 +78,106 @@ function isAudio(file) {
 function openPdf(file) {
   if (!file?.pdfUrl) return
   window.open(mediaUrl(file.pdfUrl), '_blank', 'noopener')
+}
+
+function openOriginal(file) {
+  activeOriginalFile.value = file
+  originalDialogVisible.value = true
+}
+
+const originalKind = computed(() => {
+  const file = activeOriginalFile.value
+  if (!file) return ''
+  const mime = String(file.mimeType || '').toLowerCase()
+  if (mime.startsWith('image/')) return 'image'
+  if (mime === 'application/pdf') return 'pdf'
+  // A Word (or any converted file) previews through its generated PDF.
+  if (file.pdfUrl) return 'pdf'
+  return ''
+})
+
+const originalSrc = computed(() => {
+  const file = activeOriginalFile.value
+  if (!file) return ''
+  if (originalKind.value === 'pdf' && file.pdfUrl) return mediaUrl(file.pdfUrl)
+  return mediaUrl(file.url)
+})
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // The browser may block the clipboard API; try the legacy selection below.
+  }
+
+  try {
+    const helper = document.createElement('textarea')
+    helper.value = text
+    helper.setAttribute('readonly', '')
+    helper.style.position = 'fixed'
+    helper.style.opacity = '0'
+    document.body.appendChild(helper)
+    helper.select()
+    const copied = document.execCommand('copy')
+    document.body.removeChild(helper)
+    return copied
+  } catch {
+    return false
+  }
+}
+
+async function shareOriginal() {
+  const file = activeOriginalFile.value
+  if (!file?.url) return
+
+  const url = new URL(mediaUrl(file.url), window.location.href).href
+  const title = file.originalName || 'Archivo'
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, url })
+      return
+    } catch (error) {
+      if (error && error.name === 'AbortError') return
+    }
+  }
+
+  if (await copyText(url)) {
+    ElMessage.success('Enlace copiado al portapapeles.')
+    return
+  }
+
+  try {
+    await ElMessageBox.prompt('Copiá el enlace para compartirlo.', 'Compartir archivo', {
+      inputValue: url,
+      confirmButtonText: 'Listo',
+      cancelButtonText: 'Cerrar',
+    })
+  } catch {
+    // El usuario cerró el diálogo de fallback.
+  }
+}
+
+function markdownFileName(file) {
+  const base = String(file?.originalName || 'apunte').replace(/\.[^.]+$/, '') || 'apunte'
+  return `${base}.md`
+}
+
+function downloadMarkdown(file) {
+  if (!file?.aiMarkdown) return
+
+  const blob = new Blob([file.aiMarkdown], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = markdownFileName(file)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function subjectLabel(subject) {
@@ -271,6 +380,8 @@ async function confirmUpload() {
     : (subject ? subject.name : 'la materia')
 
   if (uploaded.length) {
+    // Newest first: jump to the first page so the fresh upload is visible.
+    page.value = 1
     ElMessage.success(uploaded.length === 1
       ? `Archivo guardado en ${destination}.`
       : `${uploaded.length} archivos guardados en ${destination}.`)
@@ -352,7 +463,11 @@ onMounted(() => {
   loadFiles().then(() => startPolling())
 })
 watch(() => props.subjectId, () => {
+  page.value = 1
   loadFiles().then(() => startPolling())
+})
+watch(() => sortedFiles.value.length, () => {
+  if (page.value > totalPages.value) page.value = totalPages.value
 })
 onUnmounted(stopPolling)
 </script>
@@ -372,7 +487,7 @@ onUnmounted(stopPolling)
           </p>
         </div>
         <span v-if="showFileList" class="empty-hint">
-          {{ files.length }} {{ files.length === 1 ? 'archivo' : 'archivos' }}
+          {{ sortedFiles.length }} {{ sortedFiles.length === 1 ? 'archivo' : 'archivos' }}
         </span>
       </div>
     </template>
@@ -402,24 +517,32 @@ onUnmounted(stopPolling)
       </template>
     </div>
 
-    <ul v-if="showFileList && sortedFiles.length" class="uploaded-files">
-      <li v-for="file in sortedFiles" :key="file.id" class="uploaded-file">
+    <ul v-if="showFileList && pagedFiles.length" class="uploaded-files">
+      <li v-for="file in pagedFiles" :key="file.id" class="uploaded-file">
         <div class="uploaded-file-main">
           <el-icon><Document /></el-icon>
           <a :href="mediaUrl(file.url)" target="_blank" rel="noopener">{{ file.originalName }}</a>
           <span class="empty-hint">{{ formatSize(file.sizeBytes) }}</span>
-          <el-button
-            v-if="file.pdfUrl"
-            text
-            type="primary"
-            size="small"
-            @click="openPdf(file)"
-          >
-            Ver PDF
-          </el-button>
           <el-tag v-if="markdownLabel(file.aiMarkdownStatus)" size="small" :type="markdownTagType(file.aiMarkdownStatus)">
             {{ markdownLabel(file.aiMarkdownStatus) }}
           </el-tag>
+        </div>
+        <div class="uploaded-file-actions">
+          <el-button text type="primary" size="small" @click="openOriginal(file)">
+            Ver original
+          </el-button>
+          <el-button v-if="file.pdfUrl" text type="primary" size="small" @click="openPdf(file)">
+            Ver PDF
+          </el-button>
+          <el-button
+            v-if="file.aiMarkdown"
+            text
+            type="primary"
+            size="small"
+            @click="downloadMarkdown(file)"
+          >
+            Descargar MD
+          </el-button>
           <el-button
             v-if="isImage(file)"
             text
@@ -453,6 +576,17 @@ onUnmounted(stopPolling)
         </div>
       </li>
     </ul>
+
+    <div v-if="showFileList && sortedFiles.length > PAGE_SIZE" class="uploaded-files-pagination">
+      <el-pagination
+        v-model:current-page="page"
+        :page-size="PAGE_SIZE"
+        :total="sortedFiles.length"
+        :pager-count="5"
+        layout="prev, pager, next"
+        background
+      />
+    </div>
 
     <el-dialog
       v-model="dialogVisible"
@@ -502,6 +636,44 @@ onUnmounted(stopPolling)
           <el-button :disabled="uploading" @click="dialogVisible = false">Cancelar</el-button>
           <el-button type="primary" :loading="uploading" @click="confirmUpload">
             {{ submitLabel }}
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="originalDialogVisible"
+      :title="`Original · ${activeOriginalFile?.originalName || 'archivo'}`"
+      width="90vw"
+      top="5vh"
+      class="original-file-dialog wide-dialog"
+    >
+      <div class="original-file-preview">
+        <img
+          v-if="originalKind === 'image'"
+          :src="originalSrc"
+          :alt="activeOriginalFile?.originalName"
+        />
+        <iframe
+          v-else-if="originalKind === 'pdf'"
+          :src="originalSrc"
+          :title="activeOriginalFile?.originalName"
+        />
+        <p v-else class="empty-hint">
+          Este tipo de archivo no se puede previsualizar: usá “Descargar” para abrirlo.
+        </p>
+      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="originalDialogVisible = false">Cerrar</el-button>
+          <el-button @click="shareOriginal">Compartir</el-button>
+          <el-button
+            tag="a"
+            type="primary"
+            :href="mediaUrl(activeOriginalFile?.url)"
+            :download="activeOriginalFile?.originalName || 'archivo'"
+          >
+            Descargar
           </el-button>
         </div>
       </template>
