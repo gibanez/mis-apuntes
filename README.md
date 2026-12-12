@@ -51,8 +51,10 @@ npm install-scripts approve esbuild   # necesario con npm 12 (bloquea el postins
 npm run build                          # genera ../public/index.html + ../public/assets/
 cd ..
 
-php -S localhost:9980 -t public dev-router.php
+php -d upload_max_filesize=100M -d post_max_size=105M -S localhost:9980 -t public dev-router.php
 ```
+
+El `-d upload_max_filesize=100M -d post_max_size=105M` es necesario para probar la subida de **audios** en local: el `php.ini` de esta máquina limita a 2 MB / 8 MB. Sin los flags, un MP3/M4A de una clase real (decenas de MB) no llega a PHP y la API responde 422 `A file is required.` (ver Gotchas en `proyect.md`).
 
 El `dev-router.php` es sólo para desarrollo: agrega `Cache-Control: no-store` a HTML, JS y CSS para que cada `npm run build` se vea sin Ctrl+F5, y mantiene el fallback de la SPA y el pass-through de `/api` y `/site`. Apache/producción no lo usa: ahí manda `public/.htaccess`.
 
