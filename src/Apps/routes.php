@@ -33,7 +33,10 @@ return static function (App $app): void {
 
         $response->getBody()->write((string) file_get_contents($file));
 
-        return $response->withHeader('Content-Type', 'text/html; charset=utf-8');
+        // Same as nginx: never cache the SPA shell, it points to hashed chunks.
+        return $response
+            ->withHeader('Content-Type', 'text/html; charset=utf-8')
+            ->withHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     };
 
     $app->get('/', $serveSpa);
