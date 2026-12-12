@@ -17,6 +17,13 @@ interface AiTaskRepositoryInterface
     public function claim(AiTask $task, string $now): bool;
 
     /**
+     * Returns tasks stuck in processing before `$staleBefore` to pending so a
+     * crashed worker does not leave a file without transcription forever.
+     * Returns the number of tasks moved back.
+     */
+    public function reclaimStale(string $staleBefore, string $now): int;
+
+    /**
      * A user id restricts the queue to that user's files. Workers may omit it.
      *
      * @return AiTask[]

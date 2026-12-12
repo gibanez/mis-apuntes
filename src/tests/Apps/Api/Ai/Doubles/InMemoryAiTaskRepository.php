@@ -43,6 +43,30 @@ final class InMemoryAiTaskRepository implements AiTaskRepositoryInterface
         return true;
     }
 
+    public function reclaimStale(string $staleBefore, string $now): int
+    {
+        $reclaimed = 0;
+
+        foreach ($this->tasks as $id => $task) {
+            if ($task->status() !== AiTask::STATUS_PROCESSING) {
+                continue;
+            }
+
+            $updatedAt = $task->updatedAt();
+
+            if ($updatedAt !== null && $updatedAt >= $staleBefore) {
+                continue;
+            }
+
+            $copy = clone $task;
+            $copy->requeue($now);
+            $this->tasks[$id] = $copy;
+            $reclaimed++;
+        }
+
+        return $reclaimed;
+    }
+
     /**
      * @return AiTask[]
      */

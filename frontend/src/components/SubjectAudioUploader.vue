@@ -1,10 +1,12 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '../api/http'
+import MarkdownView from './MarkdownView.vue'
 import { useCareerStore } from '../stores/careers'
 import { useAudioPlayerStore } from '../stores/audioPlayer'
 import { formatBytes, isAudioFile } from '../utils/audio'
+import { markdownLabel, markdownTagType } from '../utils/fileStatus'
 
 const props = defineProps({
   subjectId: { type: String, required: true },
@@ -12,6 +14,10 @@ const props = defineProps({
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 const ACCEPT = 'audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a'
+// Transcribing a full class recording with whisper takes minutes, so the panel
+// keeps asking the queue for progress instead of waiting in one request.
+const POLL_INTERVAL_MS = 15000
+const MAX_POLL_TICKS = 40
 
 const store = useCareerStore()
 const player = useAudioPlayerStore()
@@ -21,12 +27,21 @@ const dragging = ref(false)
 const uploading = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const deletingId = ref(null)
+const transcribingId = ref(null)
+
+let pollTimer = null
+let pollInFlight = false
+let pollTicks = 0
 
 const audios = computed(() =>
   store.files
     .filter((file) => file.isAudio || String(file.mimeType || '').toLowerCase().startsWith('audio/'))
     .reverse(),
 )
+
+const pendingTranscription = computed(() => audios.value.some((file) => (
+  file.aiMarkdownStatus === 'pending' || file.aiMarkdownStatus === 'processing'
+)))
 
 const uploadCounter = computed(() => Math.min(progress.value.done + 1, progress.value.total))
 
@@ -92,6 +107,10 @@ function handlePickedFiles(picked) {
   if (accepted.length) void uploadFiles(accepted)
 }
 
+async function loadAudios() {
+  await store.fetchFiles(props.subjectId)
+}
+
 async function uploadFiles(queue) {
   const uploaded = []
   const failed = []
@@ -122,10 +141,13 @@ async function uploadFiles(queue) {
   }
 
   if (uploaded.length) {
-    await store.fetchFiles(props.subjectId)
+    await loadAudios()
     ElMessage.success(uploaded.length === 1
-      ? 'Audio guardado en la materia.'
-      : `${uploaded.length} audios guardados en la materia.`)
+      ? 'Audio guardado. La transcripción se genera en segundo plano.'
+      : `${uploaded.length} audios guardados. Las transcripciones se generan en segundo plano.`)
+    pollTicks = 0
+    void runPendingTasks()
+    startPolling()
   }
 
   if (failed.length) {
@@ -133,6 +155,61 @@ async function uploadFiles(queue) {
       ? `“${failed[0].name}”: ${failed[0].message}`
       : `${failed.length} audios no se pudieron subir (${failed.map((item) => item.name).join(', ')}).`
     ElMessage.error(detail)
+  }
+}
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+function startPolling() {
+  if (pollTimer !== null || !pendingTranscription.value || pollTicks >= MAX_POLL_TICKS) return
+  pollTimer = setInterval(runPendingTasks, POLL_INTERVAL_MS)
+}
+
+async function runPendingTasks() {
+  if (pollInFlight) return
+  if (!pendingTranscription.value || pollTicks >= MAX_POLL_TICKS) {
+    stopPolling()
+    return
+  }
+
+  pollInFlight = true
+  pollTicks += 1
+
+  try {
+    // One task per tick: whisper on CPU is slow and a single pass can already
+    // take minutes.
+    await http.post('/api/ai/tasks/process', { limit: 1 })
+    await loadAudios()
+    if (!pendingTranscription.value) stopPolling()
+  } catch (error) {
+    stopPolling()
+    ElMessage.error(error instanceof Error ? error.message : 'No se pudo procesar la transcripción.')
+  } finally {
+    pollInFlight = false
+  }
+}
+
+async function transcribeAudio(file) {
+  transcribingId.value = file.id
+
+  try {
+    await http.post(
+      `/api/subjects/${encodeURIComponent(props.subjectId)}/files/${encodeURIComponent(file.id)}/markdown`,
+    )
+    await loadAudios()
+    pollTicks = 0
+    ElMessage.success('Transcripción en cola. Se genera en segundo plano.')
+    void runPendingTasks()
+    startPolling()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : 'No se pudo encolar la transcripción.')
+  } finally {
+    transcribingId.value = null
   }
 }
 
@@ -165,6 +242,15 @@ async function removeAudio(file) {
     deletingId.value = null
   }
 }
+
+onMounted(() => {
+  loadAudios().then(() => startPolling())
+})
+watch(() => props.subjectId, () => {
+  pollTicks = 0
+  loadAudios().then(() => startPolling())
+})
+onUnmounted(stopPolling)
 </script>
 
 <template>
@@ -204,38 +290,69 @@ async function removeAudio(file) {
       <template v-else>
         <el-icon class="drop-icon"><Headset /></el-icon>
         <strong>Hacé clic o arrastrá uno o varios audios acá</strong>
-        <span>MP3 o M4A · máximo 100 MB cada uno</span>
+        <span>MP3 o M4A · máximo 100 MB cada uno · se transcriben solos</span>
       </template>
     </div>
 
     <ul v-if="audios.length" class="audio-track-list">
       <li v-for="file in audios" :key="file.id" class="audio-track">
-        <button
-          type="button"
-          class="audio-track-play"
-          :aria-label="`${player.current?.id === file.id && player.playing ? 'Pausar' : 'Reproducir'} ${file.originalName}`"
-          @click="toggleAudio(file)"
-        >
-          <el-icon>
-            <VideoPause v-if="player.current?.id === file.id && player.playing" />
-            <VideoPlay v-else />
-          </el-icon>
-        </button>
+        <div class="audio-track-row">
+          <button
+            type="button"
+            class="audio-track-play"
+            :aria-label="`${player.current?.id === file.id && player.playing ? 'Pausar' : 'Reproducir'} ${file.originalName}`"
+            @click="toggleAudio(file)"
+          >
+            <el-icon>
+              <VideoPause v-if="player.current?.id === file.id && player.playing" />
+              <VideoPlay v-else />
+            </el-icon>
+          </button>
 
-        <div class="audio-track-main">
-          <strong class="audio-track-name" :title="file.originalName">{{ file.originalName }}</strong>
-          <span class="empty-hint">{{ formatBytes(file.sizeBytes) }}</span>
+          <div class="audio-track-main">
+            <strong class="audio-track-name" :title="file.originalName">{{ file.originalName }}</strong>
+            <span class="audio-track-meta">
+              <span class="empty-hint">{{ formatBytes(file.sizeBytes) }}</span>
+              <el-tag
+                v-if="markdownLabel(file.aiMarkdownStatus, true)"
+                size="small"
+                :type="markdownTagType(file.aiMarkdownStatus)"
+              >
+                {{ markdownLabel(file.aiMarkdownStatus, true) }}
+              </el-tag>
+            </span>
+          </div>
+
+          <div class="audio-track-actions">
+            <el-button
+              text
+              size="small"
+              :loading="transcribingId === file.id || file.aiMarkdownStatus === 'processing'"
+              :disabled="file.aiMarkdownStatus === 'pending'"
+              @click="transcribeAudio(file)"
+            >
+              {{ file.aiMarkdown ? 'Repetir transcripción' : (file.aiMarkdownStatus === 'failed' ? 'Reintentar transcripción' : 'Transcribir') }}
+            </el-button>
+            <el-button
+              text
+              type="danger"
+              size="small"
+              :loading="deletingId === file.id"
+              @click="removeAudio(file)"
+            >
+              Borrar
+            </el-button>
+          </div>
         </div>
 
-        <el-button
-          text
-          type="danger"
-          size="small"
-          :loading="deletingId === file.id"
-          @click="removeAudio(file)"
-        >
-          Borrar
-        </el-button>
+        <p v-if="file.aiMarkdownError" class="file-markdown-error">
+          {{ file.aiMarkdownError }}
+        </p>
+
+        <details v-if="file.aiMarkdown" class="file-markdown">
+          <summary>Ver transcripción (se usa como contexto de la IA)</summary>
+          <MarkdownView :source="file.aiMarkdown" />
+        </details>
       </li>
     </ul>
 
@@ -261,13 +378,19 @@ async function removeAudio(file) {
 }
 
 .audio-track {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--app-border);
   border-radius: 10px;
   background: var(--app-surface);
+}
+
+.audio-track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
 .audio-track-play {
@@ -303,9 +426,30 @@ async function removeAudio(file) {
   white-space: nowrap;
 }
 
+.audio-track-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.audio-track-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
 @media (max-width: 600px) {
-  .audio-track {
+  .audio-track-row {
     align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .audio-track-actions {
+    width: 100%;
+    justify-content: flex-start;
   }
 }
 </style>

@@ -9,7 +9,6 @@ use Gaby\Apps\Api\Career\Domain\Exception\SubjectNotFoundException;
 use Gaby\Apps\Api\Career\Domain\SubjectFileMarkdownEnqueuerInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
 use Gaby\Apps\Api\Career\Domain\SubjectRepositoryInterface;
-use InvalidArgumentException;
 
 /**
  * Validates the URL ownership before asking the AI module to (re)generate the
@@ -48,12 +47,8 @@ final class EnqueueSubjectFileMarkdownHandler
             throw SubjectFileNotFoundException::withId($command->fileId);
         }
 
-        // Audio has no text to extract: queuing it would only create a task
-        // that fails every time.
-        if ($file->isAudio()) {
-            throw new InvalidArgumentException('Audio files have no text to convert.');
-        }
-
+        // Audio is transcribed (ffmpeg + whisper) like any other file gets its
+        // text extracted, so retrying it is allowed.
         $this->enqueuer->enqueue($file->id());
     }
 }

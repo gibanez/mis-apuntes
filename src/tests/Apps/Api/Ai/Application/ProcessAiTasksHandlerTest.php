@@ -110,3 +110,17 @@ it('keeps the generated PDF path after processing the markdown task', function (
     expect($files->findById($file->id())->pdfPath())->toBe($pdfPath);
     expect($files->findById($file->id())->aiMarkdown())->toBe('# Apunte');
 });
+
+it('retoma una tarea vieja que quedo en processing', function (): void {
+    [$process, , $tasks, $files, $file] = makeProcessAiTasksFixture('# Recuperado');
+
+    $task = AiTask::create(AiTask::TYPE_FILE_MARKDOWN, $file->id(), '2000-01-01 00:00:00');
+    $task->markProcessing('2000-01-01 00:00:00');
+    $tasks->save($task);
+
+    $summary = $process->handle(new ProcessAiTasksCommand(3));
+
+    expect($summary)->toBe(['processed' => 1, 'succeeded' => 1, 'failed' => 0]);
+    expect($tasks->findById($task->id())->status())->toBe(AiTask::STATUS_DONE);
+    expect($files->findById($file->id())->aiMarkdown())->toBe('# Recuperado');
+});

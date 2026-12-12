@@ -146,6 +146,16 @@ final class AiTask
         $this->updatedAt = $now;
     }
 
+    /**
+     * Returns an abandoned processing task to the queue (its worker died or
+     * timed out) without losing the attempt count.
+     */
+    public function requeue(string $now): void
+    {
+        $this->status = self::STATUS_PENDING;
+        $this->updatedAt = $now;
+    }
+
     public function markDone(string $now): void
     {
         $this->status = self::STATUS_DONE;

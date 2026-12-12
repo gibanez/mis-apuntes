@@ -108,18 +108,15 @@ final class UploadSubjectFileHandler
             }
         }
 
-        // Audio never produces text, so it skips the Markdown queue and keeps
-        // the status empty instead of leaving a task that can only fail.
-        $isAudio = SubjectFile::isAudioMime($stored->mimeType());
-
+        // Every file gets a background task, including audio: the extractor
+        // transcribes it with ffmpeg + whisper instead of reading text.
         $file = SubjectFile::create(
             $command->subjectId,
             $command->originalName,
             $stored->path(),
             $stored->mimeType(),
             $stored->sizeBytes(),
-            $ocrText,
-            $isAudio ? null : SubjectFile::MARKDOWN_STATUS_PENDING
+            $ocrText
         );
 
         try {
@@ -145,10 +142,9 @@ final class UploadSubjectFileHandler
                 }
             }
 
-            // Background work is requested here; the AI call never blocks the upload.
-            if (!$isAudio) {
-                $this->markdownEnqueuer->enqueue($file->id());
-            }
+            // Background work is requested here; the AI/transcription call never
+            // blocks the upload.
+            $this->markdownEnqueuer->enqueue($file->id());
         } catch (Throwable $error) {
             $this->files->delete($file->id());
             $this->storage->delete($stored->path());

@@ -12,6 +12,7 @@ use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileT
 use Gaby\Apps\Api\Career\Application\ConvertSubjectFileToPdf\ConvertSubjectFileToPdfHandler;
 use Gaby\Apps\Api\Career\Domain\SubjectFile;
 use Gaby\Apps\Api\Career\Domain\SubjectFileRepositoryInterface;
+use Gaby\Shared\Config\Env;
 use Gaby\Shared\Domain\TransactionManagerInterface;
 use Throwable;
 
@@ -56,6 +57,17 @@ final class ProcessAiTasksHandler
      */
     public function handle(ProcessAiTasksCommand $command): array
     {
+        // Transcribing a full class recording with whisper on CPU can take
+        // minutes; the default 30 s PHP limit would kill the request.
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        $staleMinutes = max(1, (int) Env::get('AI_TASK_STALE_MINUTES', '60'));
+        $staleBefore = date('Y-m-d H:i:s', time() - $staleMinutes * 60);
+        // A task left in processing by a timed-out worker is queued again.
+        $this->tasks->reclaimStale($staleBefore, date('Y-m-d H:i:s'));
+
         $summary = ['processed' => 0, 'succeeded' => 0, 'failed' => 0];
 
         foreach ($this->tasks->findPending($command->limit, $command->userId) as $task) {

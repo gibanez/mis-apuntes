@@ -28,6 +28,12 @@
 /storage/media/subjects/*
 !/storage/media/subjects/.gitkeep
 
+# Modelos de transcripción y temporales de ffmpeg/whisper (grandes, locales)
+/storage/models/*
+!/storage/models/.gitkeep
+/storage/tmp/*
+!/storage/tmp/.gitkeep
+
 # Herramientas
 .phpunit.result.cache
 .DS_Store

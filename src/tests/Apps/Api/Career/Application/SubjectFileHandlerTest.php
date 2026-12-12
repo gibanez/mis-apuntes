@@ -191,7 +191,7 @@ test('la subida sigue funcionando si el conversor de PDF falla', function (): vo
     }
 });
 
-test('la subida de un audio no encola Markdown y queda sin estado', function (string $name, string $mime): void {
+test('la subida de un audio encola la transcripción', function (string $name, string $mime): void {
     [$subject, $files, , $upload, , $enqueuer] = subjectFileUploadFixture();
     $temporary = (string) tempnam(sys_get_temp_dir(), 'subject-audio-');
 
@@ -206,8 +206,8 @@ test('la subida de un audio no encola Markdown y queda sin estado', function (st
 
         expect($file->isAudio())->toBeTrue();
         expect($file->toArray()['isAudio'])->toBeTrue();
-        expect($enqueuer->enqueued)->toBe([]);
-        expect($files->findById($file->id())->aiMarkdownStatus())->toBeNull();
+        expect($enqueuer->enqueued)->toBe([$file->id()]);
+        expect($files->findById($file->id())->aiMarkdownStatus())->toBe('pending');
     } finally {
         if (is_file($temporary)) {
             unlink($temporary);
@@ -285,7 +285,7 @@ test('un audio de mas de 100 MB se rechaza', function (): void {
     }
 });
 
-test('no se encola Markdown para un audio', function (): void {
+test('el caso de uso encola la transcripción de un audio', function (): void {
     $careers = new InMemoryCareerRepository();
     $subjects = new InMemorySubjectRepository();
     $career = Career::create('Carrera');
@@ -308,11 +308,9 @@ test('no se encola Markdown para un audio', function (): void {
     $enqueuer = new FakeSubjectFileMarkdownEnqueuer();
     $handler = new EnqueueSubjectFileMarkdownHandler($subjects, $files, $enqueuer);
 
-    expect(function () use ($handler, $subject, $audio): void {
-        $handler->handle(new EnqueueSubjectFileMarkdownCommand($subject->id(), $audio->id()));
-    })->toThrow(InvalidArgumentException::class);
+    $handler->handle(new EnqueueSubjectFileMarkdownCommand($subject->id(), $audio->id()));
 
-    expect($enqueuer->enqueued)->toBe([]);
+    expect($enqueuer->enqueued)->toBe([$audio->id()]);
 });
 
 test('el caso de uso rechaza una materia inexistente', function (): void {

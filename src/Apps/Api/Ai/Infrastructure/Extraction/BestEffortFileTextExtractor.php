@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Gaby\Apps\Api\Ai\Infrastructure\Extraction;
 
+use Gaby\Apps\Api\Ai\Domain\AudioTranscriberInterface;
 use Gaby\Apps\Api\Ai\Domain\Exception\FileTextExtractionException;
 use Gaby\Apps\Api\Ai\Domain\FileTextExtractorInterface;
 use Gaby\Apps\Api\Career\Domain\OcrTextExtractorInterface;
@@ -16,9 +17,10 @@ use ZipArchive;
 
 /**
  * Best-effort text extraction with the tools available on the server:
- * already stored OCR, Tesseract for images, plain text, pdftotext for PDFs and
- * ZipArchive for the OOXML formats (docx/xlsx/pptx). Legacy binary Office
- * files and ZIPs cannot be read and fail the task with a clear reason.
+ * already stored OCR, audio transcription (ffmpeg + whisper), Tesseract for
+ * images, plain text, pdftotext for PDFs and ZipArchive for the OOXML formats
+ * (docx/xlsx/pptx). Legacy binary Office files and ZIPs cannot be read and
+ * fail the task with a clear reason.
  */
 final class BestEffortFileTextExtractor implements FileTextExtractorInterface
 {
@@ -38,10 +40,17 @@ final class BestEffortFileTextExtractor implements FileTextExtractorInterface
     /** @var SubjectFileStorageInterface */
     private $storage;
 
-    public function __construct(OcrTextExtractorInterface $ocr, SubjectFileStorageInterface $storage)
-    {
+    /** @var AudioTranscriberInterface */
+    private $audio;
+
+    public function __construct(
+        OcrTextExtractorInterface $ocr,
+        SubjectFileStorageInterface $storage,
+        AudioTranscriberInterface $audio
+    ) {
         $this->ocr = $ocr;
         $this->storage = $storage;
+        $this->audio = $audio;
     }
 
     public function extract(SubjectFile $file, string $absolutePath): string
@@ -53,6 +62,14 @@ final class BestEffortFileTextExtractor implements FileTextExtractorInterface
         }
 
         $mime = strtolower(trim($file->mimeType()));
+
+        if ($this->audio->supports($mime)) {
+            try {
+                return $this->clean($this->audio->transcribe($absolutePath));
+            } catch (Throwable $error) {
+                throw FileTextExtractionException::failed('Transcription: ' . $error->getMessage());
+            }
+        }
 
         if ($this->ocr->supports($mime)) {
             try {

@@ -71,6 +71,24 @@ final class MysqlAiTaskRepository implements AiTaskRepositoryInterface
         return $statement->rowCount() > 0;
     }
 
+    public function reclaimStale(string $staleBefore, string $now): int
+    {
+        $statement = $this->pdo->prepare(
+            'UPDATE ai_tasks
+                SET status = :pending_status, updated_at = :updated_at
+              WHERE status = :processing_status
+                AND (updated_at IS NULL OR updated_at < :stale_before)'
+        );
+        $statement->execute([
+            'pending_status' => AiTask::STATUS_PENDING,
+            'updated_at' => $now,
+            'processing_status' => AiTask::STATUS_PROCESSING,
+            'stale_before' => $staleBefore,
+        ]);
+
+        return $statement->rowCount();
+    }
+
     /**
      * @return AiTask[]
      */
