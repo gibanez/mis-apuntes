@@ -280,14 +280,8 @@ async function removeFile(file) {
 
 async function onCommand(command, file) {
   switch (command) {
-    case 'original':
-      openOriginal(file)
-      break
     case 'pdf':
       openPdf(file)
-      break
-    case 'markdown':
-      openMarkdown(file)
       break
     case 'download':
       downloadFile(file)
@@ -328,111 +322,131 @@ onUnmounted(stopPolling)
   <div v-if="files.length" class="file-list-wrap">
     <ul class="file-list">
       <li v-for="file in files" :key="file.id" class="file-item">
-        <button
-          type="button"
-          class="file-item-open"
-          :aria-label="`Abrir ${file.originalName}`"
-          @click="openOriginal(file)"
-        >
-          <span class="file-kind" :class="`file-kind--${kindOf(file).key}`">
-            <el-icon><component :is="kindOf(file).icon" /></el-icon>
-          </span>
-
-          <span class="file-item-main">
-            <span class="file-item-name">{{ file.originalName }}</span>
-            <span class="file-item-meta">
-              <span class="file-kind-chip" :class="`file-kind-chip--${kindOf(file).key}`">
-                {{ kindOf(file).label }}
-              </span>
-              <span class="file-item-size">{{ formatBytes(file.sizeBytes) }}</span>
-              <el-tag
-                v-if="statusLabel(file)"
-                size="small"
-                effect="light"
-                :type="markdownTagType(file.aiMarkdownStatus)"
-              >
-                {{ statusLabel(file) }}
-              </el-tag>
-            </span>
-            <span v-if="file.aiMarkdownError" class="file-item-error">
-              {{ file.aiMarkdownError }}
-            </span>
-          </span>
-        </button>
-
-        <el-dropdown
-          trigger="click"
-          placement="bottom-end"
-          class="file-item-menu"
-          @command="onCommand($event, file)"
-        >
-          <el-button
-            text
-            circle
-            class="file-item-menu-button"
-            :aria-label="`Acciones de ${file.originalName}`"
+        <div class="file-item-head">
+          <button
+            type="button"
+            class="file-item-open"
+            :aria-label="`Abrir ${file.originalName}`"
+            @click="openOriginal(file)"
           >
-            <el-icon><MoreFilled /></el-icon>
-          </el-button>
+            <span class="file-kind" :class="`file-kind--${kindOf(file).key}`">
+              <el-icon><component :is="kindOf(file).icon" /></el-icon>
+            </span>
 
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="original">
-                <el-icon><View /></el-icon>
-                Ver original
-              </el-dropdown-item>
-              <el-dropdown-item v-if="file.pdfUrl" command="pdf">
-                <el-icon><Document /></el-icon>
-                Ver PDF
-              </el-dropdown-item>
-              <el-dropdown-item v-if="file.aiMarkdown" command="markdown">
-                <el-icon><Reading /></el-icon>
-                {{ markdownLinkLabel(file) }}
-              </el-dropdown-item>
-              <el-dropdown-item command="download">
-                <el-icon><Download /></el-icon>
-                Descargar
-              </el-dropdown-item>
-              <el-dropdown-item command="share">
-                <el-icon><Share /></el-icon>
-                Compartir
-              </el-dropdown-item>
-              <el-dropdown-item
-                command="markdown-generate"
-                :divided="true"
-                :disabled="isPending(file) || (busyId === file.id && busyAction === 'markdown')"
-              >
-                <el-icon><Refresh /></el-icon>
-                {{ markdownActionLabel(file) }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="kindOf(file).key === 'image'"
-                command="ocr"
-                :disabled="busyId === file.id && busyAction === 'ocr'"
-              >
-                <el-icon><DocumentChecked /></el-icon>
-                {{ file.ocrText ? 'Repetir OCR' : 'Extraer texto' }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="removable"
-                command="remove"
-                :divided="true"
-              >
-                <el-icon><Remove /></el-icon>
-                {{ removeLabel }}
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="deletable"
-                command="delete"
-                :divided="!removable"
-                :disabled="busyId === file.id && busyAction === 'delete'"
-              >
-                <el-icon><Delete /></el-icon>
-                Borrar archivo
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+            <span class="file-item-main">
+              <span class="file-item-name">{{ file.originalName }}</span>
+              <span class="file-item-meta">
+                <span class="file-kind-chip" :class="`file-kind-chip--${kindOf(file).key}`">
+                  {{ kindOf(file).label }}
+                </span>
+                <span class="file-item-size">{{ formatBytes(file.sizeBytes) }}</span>
+                <el-tag
+                  v-if="statusLabel(file)"
+                  size="small"
+                  effect="light"
+                  :type="markdownTagType(file.aiMarkdownStatus)"
+                >
+                  {{ statusLabel(file) }}
+                </el-tag>
+              </span>
+              <span v-if="file.aiMarkdownError" class="file-item-error">
+                {{ file.aiMarkdownError }}
+              </span>
+            </span>
+          </button>
+
+          <el-dropdown
+            trigger="click"
+            placement="bottom-end"
+            class="file-item-menu"
+            @command="onCommand($event, file)"
+          >
+            <el-button
+              text
+              circle
+              class="file-item-menu-button"
+              :aria-label="`Acciones de ${file.originalName}`"
+            >
+              <el-icon><MoreFilled /></el-icon>
+            </el-button>
+
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="file.pdfUrl" command="pdf">
+                  <el-icon><Document /></el-icon>
+                  Ver PDF
+                </el-dropdown-item>
+                <el-dropdown-item command="download">
+                  <el-icon><Download /></el-icon>
+                  Descargar
+                </el-dropdown-item>
+                <el-dropdown-item command="share">
+                  <el-icon><Share /></el-icon>
+                  Compartir
+                </el-dropdown-item>
+                <el-dropdown-item
+                  command="markdown-generate"
+                  :divided="true"
+                  :disabled="isPending(file) || (busyId === file.id && busyAction === 'markdown')"
+                >
+                  <el-icon><Refresh /></el-icon>
+                  {{ markdownActionLabel(file) }}
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="kindOf(file).key === 'image'"
+                  command="ocr"
+                  :disabled="busyId === file.id && busyAction === 'ocr'"
+                >
+                  <el-icon><DocumentChecked /></el-icon>
+                  {{ file.ocrText ? 'Repetir OCR' : 'Extraer texto' }}
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="removable"
+                  command="remove"
+                  :divided="true"
+                >
+                  <el-icon><Remove /></el-icon>
+                  {{ removeLabel }}
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="deletable"
+                  command="delete"
+                  :divided="!removable"
+                  :disabled="busyId === file.id && busyAction === 'delete'"
+                >
+                  <el-icon><Delete /></el-icon>
+                  Borrar archivo
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+
+        <div class="file-item-actions">
+          <el-button
+            class="file-item-action"
+            size="small"
+            :title="`Ver el original de ${file.originalName}`"
+            @click="openOriginal(file)"
+          >
+            <el-icon><View /></el-icon>
+            <span>Ver original</span>
+          </el-button>
+          <el-button
+            class="file-item-action"
+            size="small"
+            :disabled="!file.aiMarkdown"
+            :title="file.aiMarkdown
+              ? `${markdownLinkLabel(file)} de ${file.originalName}`
+              : (isPending(file)
+                ? 'Se está generando: esperá unos segundos.'
+                : 'Todavía no hay Markdown generado.')"
+            @click="openMarkdown(file)"
+          >
+            <el-icon><Reading /></el-icon>
+            <span>Ver MD</span>
+          </el-button>
+        </div>
       </li>
     </ul>
 

@@ -712,8 +712,7 @@ body,
 }
 
 .file-item {
-  display: flex;
-  align-items: center;
+  display: grid;
   border: 1px solid var(--app-border);
   border-radius: 12px;
   background: var(--el-bg-color);
@@ -722,6 +721,12 @@ body,
 
 .file-item:focus-within {
   border-color: var(--el-color-primary-light-5);
+}
+
+.file-item-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .file-item-open {
@@ -743,6 +748,20 @@ body,
 .file-item-open:focus-visible {
   background: var(--app-fill);
   outline: none;
+}
+
+.file-item-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.file-item-actions .el-button {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 150px;
+  margin-left: 0;
+  white-space: nowrap;
 }
 
 .file-kind {
@@ -1412,6 +1431,10 @@ body,
   .file-item-open {
     gap: 8px;
     padding: 10px 2px 10px 8px;
+  }
+
+  .file-item-actions {
+    padding: 0 8px 8px;
   }
 
   .file-kind {
