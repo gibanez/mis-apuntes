@@ -42,6 +42,7 @@ $group->group('', function (RouteCollectorProxy $protected): void {
     $protected->delete('/subjects/{subjectId}/files/{fileId}', [SubjectFileController::class, 'delete']);
     $protected->post('/subjects/{subjectId}/files/{fileId}/ocr', [SubjectFileController::class, 'extractOcr']);
     $protected->post('/subjects/{subjectId}/files/{fileId}/markdown', [SubjectFileController::class, 'generateMarkdown']);
+    $protected->put('/subjects/{subjectId}/files/{fileId}/markdown', [SubjectFileController::class, 'updateMarkdown']);
 
     $protected->get('/subjects/{subjectId}/image', [SubjectImageController::class, 'show'])
         ->setArgument('allowQueryToken', '1');

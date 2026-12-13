@@ -9,23 +9,39 @@ cd /var/www/html
 if ! php -m | grep -qi '^pdo_mysql$'; then
     apk add --no-cache \
         git unzip curl curl-dev \
-        libzip-dev libsodium-dev oniguruma-dev \
-        tesseract-ocr poppler-utils util-linux \
-        ffmpeg
-
-    # El paquete de datos en español no está en todos los repos de Alpine.
-    apk add --no-cache tesseract-ocr-data-spa || \
-        echo "WARN: tesseract-ocr-data-spa no disponible; OCR puede pedir TESSERACT_LANG=eng" >&2
-
-    # whisper.cpp (binario whisper-cli) sólo está en repos recientes. Sin él la
-    # app sigue funcionando: los audios se suben y la transcripción queda como
-    # tarea fallida con un mensaje claro hasta instalar el binario.
-    apk add --no-cache whisper.cpp || \
-        echo "WARN: whisper.cpp no disponible en el repo de esta imagen; instalá whisper-cli y apuntá WHISPER_CLI_PATH" >&2
+        libzip-dev libsodium-dev oniguruma-dev util-linux
 
     for ext in pdo_mysql mbstring zip curl sodium; do
         php -m | grep -qi "^$ext$" || docker-php-ext-install -j"$(nproc)" "$ext"
     done
+fi
+
+# Las herramientas externas viven en el filesystem del container, igual que las
+# extensiones PHP: un container creado antes de que se agregaran no las tiene y
+# `docker restart` NO las instala (el filesystem no se recrea). Por eso se
+# chequean por separado, fuera del bloque de extensiones, y cada una se instala
+# sola: si whisper.cpp no existe en este repo de Alpine, no debe arrastrar a
+# ffmpeg/tesseract a fallar.
+install_tool() {
+    package="$1"
+    binary="$2"
+    command -v "$binary" >/dev/null 2>&1 && return 0
+    apk add --no-cache "$package" >/dev/null 2>&1 || \
+        echo "WARN: $package no disponible en el repo de esta imagen; la función que lo usa queda deshabilitada" >&2
+}
+
+install_tool ffmpeg ffmpeg
+install_tool poppler-utils pdftotext
+install_tool tesseract-ocr tesseract
+# whisper.cpp (binario whisper-cli) sólo está en repos recientes. Sin él la app
+# sigue funcionando: los audios se suben y la transcripción queda como tarea
+# fallida con un mensaje claro hasta instalar el binario.
+install_tool whisper.cpp whisper-cli
+
+# El paquete de datos en español no está en todos los repos de Alpine.
+if command -v tesseract >/dev/null 2>&1 && ! apk info -e tesseract-ocr-data-spa >/dev/null 2>&1; then
+    apk add --no-cache tesseract-ocr-data-spa || \
+        echo "WARN: tesseract-ocr-data-spa no disponible; OCR puede pedir TESSERACT_LANG=eng" >&2
 fi
 
 if ! command -v composer >/dev/null 2>&1; then

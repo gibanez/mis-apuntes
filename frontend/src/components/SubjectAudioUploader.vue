@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '../api/http'
+import MarkdownEditor from './MarkdownEditor.vue'
 import MarkdownView from './MarkdownView.vue'
 import { useCareerStore } from '../stores/careers'
 import { useAudioPlayerStore } from '../stores/audioPlayer'
@@ -29,6 +30,14 @@ const progress = ref({ done: 0, total: 0 })
 const deletingId = ref(null)
 const transcribingId = ref(null)
 
+// Transcript viewer/editor: the same modal reads the transcription and, on
+// "Editar", turns into a Markdown editor so badly transcribed words can be fixed.
+const transcriptVisible = ref(false)
+const activeTranscriptId = ref(null)
+const editingTranscript = ref(false)
+const transcriptDraft = ref('')
+const savingTranscript = ref(false)
+
 let pollTimer = null
 let pollInFlight = false
 let pollTicks = 0
@@ -44,6 +53,14 @@ const pendingTranscription = computed(() => audios.value.some((file) => (
 )))
 
 const uploadCounter = computed(() => Math.min(progress.value.done + 1, progress.value.total))
+
+const activeTranscript = computed(() => (
+  store.files.find((file) => file.id === activeTranscriptId.value) || null
+))
+
+const transcriptTitle = computed(() => (
+  activeTranscript.value ? `Transcripción · ${activeTranscript.value.originalName}` : 'Transcripción'
+))
 
 function openFileDialog() {
   if (uploading.value) return
@@ -243,6 +260,73 @@ async function removeAudio(file) {
   }
 }
 
+function transcriptFileName(file) {
+  const base = String(file?.originalName || 'transcripcion').replace(/\.[^.]+$/, '') || 'transcripcion'
+  return `${base}.md`
+}
+
+function openTranscript(file) {
+  activeTranscriptId.value = file.id
+  editingTranscript.value = false
+  transcriptDraft.value = ''
+  transcriptVisible.value = true
+}
+
+function resetTranscript() {
+  activeTranscriptId.value = null
+  editingTranscript.value = false
+  transcriptDraft.value = ''
+  savingTranscript.value = false
+}
+
+function startTranscriptEdit() {
+  transcriptDraft.value = activeTranscript.value?.aiMarkdown || ''
+  editingTranscript.value = true
+}
+
+function cancelTranscriptEdit() {
+  editingTranscript.value = false
+  transcriptDraft.value = ''
+}
+
+async function saveTranscript() {
+  const file = activeTranscript.value
+  if (!file) return
+
+  if (!transcriptDraft.value.trim()) {
+    ElMessage.warning('La transcripción no puede quedar vacía.')
+    return
+  }
+
+  savingTranscript.value = true
+
+  try {
+    await store.updateFileMarkdown(props.subjectId, file.id, transcriptDraft.value)
+    editingTranscript.value = false
+    transcriptDraft.value = ''
+    ElMessage.success('Transcripción guardada.')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : 'No se pudo guardar la transcripción.')
+  } finally {
+    savingTranscript.value = false
+  }
+}
+
+function downloadTranscript() {
+  const file = activeTranscript.value
+  if (!file?.aiMarkdown) return
+
+  const blob = new Blob([file.aiMarkdown], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = transcriptFileName(file)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 onMounted(() => {
   loadAudios().then(() => startPolling())
 })
@@ -325,6 +409,15 @@ onUnmounted(stopPolling)
 
           <div class="audio-track-actions">
             <el-button
+              v-if="file.aiMarkdown"
+              text
+              type="primary"
+              size="small"
+              @click="openTranscript(file)"
+            >
+              Ver transcripción
+            </el-button>
+            <el-button
               text
               size="small"
               :loading="transcribingId === file.id || file.aiMarkdownStatus === 'processing'"
@@ -348,11 +441,6 @@ onUnmounted(stopPolling)
         <p v-if="file.aiMarkdownError" class="file-markdown-error">
           {{ file.aiMarkdownError }}
         </p>
-
-        <details v-if="file.aiMarkdown" class="file-markdown">
-          <summary>Ver transcripción (se usa como contexto de la IA)</summary>
-          <MarkdownView :source="file.aiMarkdown" />
-        </details>
       </li>
     </ul>
 
@@ -361,6 +449,49 @@ onUnmounted(stopPolling)
       :image-size="70"
       description="Todavía no hay audios en esta materia."
     />
+
+    <el-dialog
+      v-model="transcriptVisible"
+      :title="transcriptTitle"
+      width="90vw"
+      top="5vh"
+      class="transcript-dialog wide-dialog"
+      @closed="resetTranscript"
+    >
+      <div v-if="editingTranscript" class="transcript-editor">
+        <MarkdownEditor
+          v-model="transcriptDraft"
+          :rows="18"
+          placeholder="Corregí las palabras mal transcritas…"
+        />
+      </div>
+      <MarkdownView
+        v-else
+        :source="activeTranscript?.aiMarkdown || ''"
+        empty-text="Esta transcripción todavía no tiene texto."
+      />
+
+      <template #footer>
+        <div class="dialog-footer">
+          <template v-if="editingTranscript">
+            <el-button :disabled="savingTranscript" @click="cancelTranscriptEdit">Cancelar</el-button>
+            <el-button
+              type="primary"
+              :loading="savingTranscript"
+              :disabled="!transcriptDraft.trim()"
+              @click="saveTranscript"
+            >
+              Guardar
+            </el-button>
+          </template>
+          <template v-else>
+            <el-button @click="transcriptVisible = false">Cerrar</el-button>
+            <el-button @click="downloadTranscript">Descargar MD</el-button>
+            <el-button type="primary" @click="startTranscriptEdit">Editar</el-button>
+          </template>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

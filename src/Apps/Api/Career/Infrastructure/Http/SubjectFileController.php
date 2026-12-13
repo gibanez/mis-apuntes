@@ -12,6 +12,8 @@ use Gaby\Apps\Api\Career\Application\ExtractSubjectFileOcr\ExtractSubjectFileOcr
 use Gaby\Apps\Api\Career\Application\ExtractSubjectFileOcr\ExtractSubjectFileOcrHandler;
 use Gaby\Apps\Api\Career\Application\ListSubjectFiles\ListSubjectFilesHandler;
 use Gaby\Apps\Api\Career\Application\ListSubjectFiles\ListSubjectFilesQuery;
+use Gaby\Apps\Api\Career\Application\UpdateSubjectFileMarkdown\UpdateSubjectFileMarkdownCommand;
+use Gaby\Apps\Api\Career\Application\UpdateSubjectFileMarkdown\UpdateSubjectFileMarkdownHandler;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileCommand;
 use Gaby\Apps\Api\Career\Application\UploadSubjectFile\UploadSubjectFileHandler;
 use Gaby\Apps\Api\Career\Application\Ownership\OwnershipResolver;
@@ -49,6 +51,9 @@ final class SubjectFileController
     /** @var EnqueueSubjectFileMarkdownHandler */
     private $enqueueMarkdown;
 
+    /** @var UpdateSubjectFileMarkdownHandler */
+    private $updateMarkdown;
+
     /** @var OwnershipResolver */
     private $ownership;
 
@@ -61,6 +66,7 @@ final class SubjectFileController
         DeleteSubjectFileHandler $deleteFile,
         ExtractSubjectFileOcrHandler $extractOcr,
         EnqueueSubjectFileMarkdownHandler $enqueueMarkdown,
+        UpdateSubjectFileMarkdownHandler $updateMarkdown,
         OwnershipResolver $ownership,
         SubjectFileStorageInterface $storage
     ) {
@@ -69,6 +75,7 @@ final class SubjectFileController
         $this->deleteFile = $deleteFile;
         $this->extractOcr = $extractOcr;
         $this->enqueueMarkdown = $enqueueMarkdown;
+        $this->updateMarkdown = $updateMarkdown;
         $this->ownership = $ownership;
         $this->storage = $storage;
     }
@@ -327,6 +334,30 @@ final class SubjectFileController
         }
 
         return $this->json($response, ['queued' => true], 202);
+    }
+
+    /**
+     * Replaces the generated Markdown with the text corrected by the user
+     * (typically a bad word in an audio transcription).
+     */
+    public function updateMarkdown(Request $request, Response $response, array $args): Response
+    {
+        try {
+            $body = $request->getParsedBody();
+            $markdown = $this->requireString(is_array($body) ? $body : [], 'markdown');
+
+            $file = $this->updateMarkdown->handle(new UpdateSubjectFileMarkdownCommand(
+                $this->resolveSubjectId($this->userId($request), (string) $args['subjectId']),
+                (string) $args['fileId'],
+                $markdown
+            ));
+        } catch (InvalidArgumentException $error) {
+            return $this->json($response, ['error' => $error->getMessage()], 422);
+        } catch (SubjectNotFoundException | SubjectFileNotFoundException $error) {
+            return $this->json($response, ['error' => $error->getMessage()], 404);
+        }
+
+        return $this->json($response, ['file' => $file->toArray()]);
     }
 
     public function delete(Request $request, Response $response, array $args): Response

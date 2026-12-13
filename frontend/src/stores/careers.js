@@ -288,6 +288,16 @@ export const useCareerStore = defineStore('careers', {
       this.files = this.files.filter((file) => file.id !== fileId)
     },
 
+    async updateFileMarkdown(subjectId, fileId, markdown) {
+      const { data } = await http.put(
+        `/api/subjects/${encodeURIComponent(subjectId)}/files/${encodeURIComponent(fileId)}/markdown`,
+        { markdown },
+      )
+      const index = this.files.findIndex((file) => file.id === fileId)
+      if (index !== -1) this.files[index] = data.file
+      return data.file
+    },
+
     async fetchSections(subjectId) {
       const { data } = await http.get(`/api/subjects/${encodeURIComponent(subjectId)}/sections`)
       this.sections = data.sections || []
