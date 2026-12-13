@@ -4,12 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAiStore } from '../stores/ai'
 import { useCareerStore } from '../stores/careers'
-import { mediaUrl } from '../api/http'
 import MarkdownEditor from '../components/MarkdownEditor.vue'
 import MarkdownView from '../components/MarkdownView.vue'
 import SubjectAiPanel from '../components/SubjectAiPanel.vue'
+import SubjectFileList from '../components/SubjectFileList.vue'
 import SubjectFileUploader from '../components/SubjectFileUploader.vue'
-import { markdownLabel, markdownTagType } from '../utils/fileStatus'
+import { markdownLabel } from '../utils/fileStatus'
 
 const props = defineProps({
   subjectSlug: { type: String, required: true },
@@ -35,10 +35,6 @@ const noteDraft = reactive({ title: '', content: '' })
 
 const associateDialogVisible = ref(false)
 const associateSelection = ref([])
-const markdownDialogVisible = ref(false)
-const activeMarkdownFile = ref(null)
-const originalDialogVisible = ref(false)
-const activeOriginalFile = ref(null)
 
 const isDetail = computed(() => Boolean(props.sectionSlug))
 const subject = computed(
@@ -70,12 +66,6 @@ const activeNoteTitle = computed(() => {
 const activeNoteIsAi = computed(
   () => noteMode.value === 'view' && notes.value[activeNoteIndex.value]?.source === 'ai',
 )
-const originalKind = computed(() => {
-  const mime = String(activeOriginalFile.value?.mimeType || '').toLowerCase()
-  if (mime.startsWith('image/')) return 'image'
-  if (mime === 'application/pdf') return 'pdf'
-  return ''
-})
 
 function titleFromContent(content) {
   const firstLine = String(content || '')
@@ -169,79 +159,6 @@ async function removeAssociation(file) {
     sectionPayload(section.value?.title, nextFileIds),
     'Archivo quitado de la sección.',
   )
-}
-
-function openMarkdown(file) {
-  activeMarkdownFile.value = file
-  markdownDialogVisible.value = true
-}
-
-function openOriginal(file) {
-  activeOriginalFile.value = file
-  originalDialogVisible.value = true
-}
-
-function openPdf(file) {
-  if (!file?.pdfUrl) return
-  window.open(mediaUrl(file.pdfUrl), '_blank', 'noopener')
-}
-
-async function copyText(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // The browser may block the clipboard API; try the legacy selection below.
-  }
-
-  try {
-    const helper = document.createElement('textarea')
-    helper.value = text
-    helper.setAttribute('readonly', '')
-    helper.style.position = 'fixed'
-    helper.style.opacity = '0'
-    document.body.appendChild(helper)
-    helper.select()
-    const copied = document.execCommand('copy')
-    document.body.removeChild(helper)
-    return copied
-  } catch {
-    return false
-  }
-}
-
-async function shareOriginal() {
-  const file = activeOriginalFile.value
-  if (!file?.url) return
-
-  const url = new URL(mediaUrl(file.url), window.location.href).href
-  const title = file.originalName || 'Archivo'
-
-  if (navigator.share) {
-    try {
-      await navigator.share({ title, url })
-      return
-    } catch (error) {
-      if (error && error.name === 'AbortError') return
-    }
-  }
-
-  if (await copyText(url)) {
-    ElMessage.success('Enlace copiado al portapapeles.')
-    return
-  }
-
-  try {
-    await ElMessageBox.prompt('Copiá el enlace para compartirlo.', 'Compartir archivo', {
-      inputValue: url,
-      confirmButtonText: 'Listo',
-      cancelButtonText: 'Cerrar',
-    })
-  } catch {
-    // El usuario cerró el diálogo de fallback.
-  }
 }
 
 async function load() {
@@ -509,54 +426,15 @@ async function onFileUploaded() {
               </el-button>
             </div>
 
-            <p v-if="!selectedFiles.length" class="empty-hint">
-              Esta sección todavía no tiene archivos. Subilos arriba o asociá los ya cargados en la materia.
-            </p>
-            <article v-for="file in selectedFiles" :key="file.id" class="section-file-item">
-              <div class="section-file-row">
-                <el-icon><Document /></el-icon>
-                <strong class="section-file-name">{{ file.originalName }}</strong>
-                <span class="empty-hint">{{ formatSize(file.sizeBytes) }}</span>
-                <el-tag
-                  v-if="markdownLabel(file.aiMarkdownStatus)"
-                  size="small"
-                  :type="markdownTagType(file.aiMarkdownStatus)"
-                >
-                  {{ markdownLabel(file.aiMarkdownStatus) }}
-                </el-tag>
-              </div>
-              <div class="section-file-actions">
-                <el-button
-                  v-if="file.pdfUrl"
-                  text
-                  type="primary"
-                  size="small"
-                  @click="openPdf(file)"
-                >
-                  Ver PDF
-                </el-button>
-                <el-button
-                  text
-                  type="primary"
-                  size="small"
-                  @click="openOriginal(file)"
-                >
-                  Ver original
-                </el-button>
-                <el-button
-                  v-if="file.aiMarkdown"
-                  text
-                  type="primary"
-                  size="small"
-                  @click="openMarkdown(file)"
-                >
-                  Ver Markdown
-                </el-button>
-                <el-button text type="danger" size="small" @click="removeAssociation(file)">
-                  Quitar de la sección
-                </el-button>
-              </div>
-            </article>
+            <SubjectFileList
+              :files="selectedFiles"
+              :deletable="false"
+              removable
+              remove-label="Quitar de la sección"
+              empty-text="Esta sección todavía no tiene archivos. Subilos arriba o asociá los ya cargados en la materia."
+              @remove="removeAssociation"
+              @refresh="onFileUploaded"
+            />
           </div>
         </el-tab-pane>
 
@@ -735,57 +613,6 @@ async function onFileUploaded() {
           <el-button @click="associateDialogVisible = false">Cancelar</el-button>
           <el-button type="primary" :loading="saving" @click="saveAssociations">
             Guardar asociación
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="markdownDialogVisible"
-      :title="`Markdown · ${activeMarkdownFile?.originalName || 'archivo'}`"
-      width="90vw"
-      top="5vh"
-      class="markdown-dialog wide-dialog"
-    >
-      <MarkdownView :source="activeMarkdownFile?.aiMarkdown || ''" />
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="markdownDialogVisible = false">Cerrar</el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="originalDialogVisible"
-      :title="`Original · ${activeOriginalFile?.originalName || 'archivo'}`"
-      width="90vw"
-      top="5vh"
-      class="original-file-dialog wide-dialog"
-    >
-      <div class="original-file-preview">
-        <img
-          v-if="originalKind === 'image'"
-          :src="mediaUrl(activeOriginalFile?.url)"
-          :alt="activeOriginalFile?.originalName"
-        />
-        <iframe
-          v-else-if="originalKind === 'pdf'"
-          :src="mediaUrl(activeOriginalFile?.url)"
-          :title="activeOriginalFile?.originalName"
-        />
-        <p v-else class="empty-hint">Este tipo de archivo no se puede previsualizar.</p>
-      </div>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="originalDialogVisible = false">Cerrar</el-button>
-          <el-button @click="shareOriginal">Compartir</el-button>
-          <el-button
-            tag="a"
-            type="primary"
-            :href="mediaUrl(activeOriginalFile?.url)"
-            :download="activeOriginalFile?.originalName || 'archivo'"
-          >
-            Descargar
           </el-button>
         </div>
       </template>

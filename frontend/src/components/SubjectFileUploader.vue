@@ -1,9 +1,8 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import http, { mediaUrl } from '../api/http'
-import MarkdownView from './MarkdownView.vue'
-import { markdownLabel, markdownTagType } from '../utils/fileStatus'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import http from '../api/http'
+import SubjectFileList from './SubjectFileList.vue'
 
 const props = defineProps({
   subjects: { type: Array, default: () => [] },
@@ -15,8 +14,6 @@ const props = defineProps({
 
 const emit = defineEmits(['uploaded'])
 
-const POLL_INTERVAL_MS = 6000
-const MAX_POLL_TICKS = 20
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const MAX_LISTED_FILES = 5
 const PAGE_SIZE = 10
@@ -28,16 +25,8 @@ const pendingFiles = ref([])
 const selectedSubjectId = ref(props.subjectId)
 const uploading = ref(false)
 const uploadProgress = ref({ done: 0, total: 0 })
-const extractingId = ref(null)
-const markdownId = ref(null)
 const files = ref([])
 const page = ref(1)
-const originalDialogVisible = ref(false)
-const activeOriginalFile = ref(null)
-
-let pollTimer = null
-let pollInFlight = false
-let pollTicks = 0
 
 const sortedFiles = computed(() => files.value.filter((file) => !isAudio(file)).reverse())
 const totalPages = computed(() => Math.max(1, Math.ceil(sortedFiles.value.length / PAGE_SIZE)))
@@ -45,9 +34,6 @@ const pagedFiles = computed(() => {
   const start = (page.value - 1) * PAGE_SIZE
   return sortedFiles.value.slice(start, start + PAGE_SIZE)
 })
-const pendingMarkdown = computed(() => files.value.some((file) => (
-  file.aiMarkdownStatus === 'pending' || file.aiMarkdownStatus === 'processing'
-)))
 const pendingTotalSize = computed(() => pendingFiles.value.reduce(
   (total, file) => total + (file.size || 0),
   0,
@@ -66,118 +52,9 @@ const submitLabel = computed(() => {
     : 'Subir archivo'
 })
 
-function isImage(file) {
-  return String(file.mimeType || '').startsWith('image/')
-}
-
 function isAudio(file) {
   return String(file.mimeType || file.type || '').toLowerCase().startsWith('audio/')
     || /\.(mp3|m4a)$/i.test(String(file.name || ''))
-}
-
-function openPdf(file) {
-  if (!file?.pdfUrl) return
-  window.open(mediaUrl(file.pdfUrl), '_blank', 'noopener')
-}
-
-function openOriginal(file) {
-  activeOriginalFile.value = file
-  originalDialogVisible.value = true
-}
-
-const originalKind = computed(() => {
-  const file = activeOriginalFile.value
-  if (!file) return ''
-  const mime = String(file.mimeType || '').toLowerCase()
-  if (mime.startsWith('image/')) return 'image'
-  if (mime === 'application/pdf') return 'pdf'
-  // A Word (or any converted file) previews through its generated PDF.
-  if (file.pdfUrl) return 'pdf'
-  return ''
-})
-
-const originalSrc = computed(() => {
-  const file = activeOriginalFile.value
-  if (!file) return ''
-  if (originalKind.value === 'pdf' && file.pdfUrl) return mediaUrl(file.pdfUrl)
-  return mediaUrl(file.url)
-})
-
-async function copyText(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // The browser may block the clipboard API; try the legacy selection below.
-  }
-
-  try {
-    const helper = document.createElement('textarea')
-    helper.value = text
-    helper.setAttribute('readonly', '')
-    helper.style.position = 'fixed'
-    helper.style.opacity = '0'
-    document.body.appendChild(helper)
-    helper.select()
-    const copied = document.execCommand('copy')
-    document.body.removeChild(helper)
-    return copied
-  } catch {
-    return false
-  }
-}
-
-async function shareOriginal() {
-  const file = activeOriginalFile.value
-  if (!file?.url) return
-
-  const url = new URL(mediaUrl(file.url), window.location.href).href
-  const title = file.originalName || 'Archivo'
-
-  if (navigator.share) {
-    try {
-      await navigator.share({ title, url })
-      return
-    } catch (error) {
-      if (error && error.name === 'AbortError') return
-    }
-  }
-
-  if (await copyText(url)) {
-    ElMessage.success('Enlace copiado al portapapeles.')
-    return
-  }
-
-  try {
-    await ElMessageBox.prompt('Copiá el enlace para compartirlo.', 'Compartir archivo', {
-      inputValue: url,
-      confirmButtonText: 'Listo',
-      cancelButtonText: 'Cerrar',
-    })
-  } catch {
-    // El usuario cerró el diálogo de fallback.
-  }
-}
-
-function markdownFileName(file) {
-  const base = String(file?.originalName || 'apunte').replace(/\.[^.]+$/, '') || 'apunte'
-  return `${base}.md`
-}
-
-function downloadMarkdown(file) {
-  if (!file?.aiMarkdown) return
-
-  const blob = new Blob([file.aiMarkdown], { type: 'text/markdown;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = markdownFileName(file)
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function subjectLabel(subject) {
@@ -275,8 +152,6 @@ function handlePickedFiles(picked) {
 }
 
 async function loadFiles() {
-  // Even when the list is hidden (section detail), the statuses are needed to
-  // drive the Markdown polling.
   try {
     const url = props.subjectId
       ? `/api/subjects/${encodeURIComponent(props.subjectId)}/files`
@@ -285,40 +160,6 @@ async function loadFiles() {
     files.value = data.files || []
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : 'No se pudieron cargar los archivos.')
-  }
-}
-
-function stopPolling() {
-  if (pollTimer !== null) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-function startPolling() {
-  if (pollTimer !== null || !pendingMarkdown.value || pollTicks >= MAX_POLL_TICKS) return
-  pollTimer = setInterval(runPendingTasks, POLL_INTERVAL_MS)
-}
-
-async function runPendingTasks() {
-  if (pollInFlight) return
-  if (!pendingMarkdown.value || pollTicks >= MAX_POLL_TICKS) {
-    stopPolling()
-    return
-  }
-
-  pollInFlight = true
-  pollTicks += 1
-
-  try {
-    await http.post('/api/ai/tasks/process', { limit: 3 })
-    await loadFiles()
-    if (!pendingMarkdown.value) stopPolling()
-  } catch (error) {
-    stopPolling()
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo procesar la cola de IA.')
-  } finally {
-    pollInFlight = false
   }
 }
 
@@ -387,13 +228,6 @@ async function confirmUpload() {
       : `${uploaded.length} archivos guardados en ${destination}.`)
     emit('uploaded', uploaded)
     dialogVisible.value = false
-
-    if (pendingMarkdown.value) {
-      pollTicks = 0
-      // First pass right away; the interval covers retries and slow AI calls.
-      void runPendingTasks()
-      startPolling()
-    }
   }
 
   if (failed.length) {
@@ -404,72 +238,14 @@ async function confirmUpload() {
   }
 }
 
-async function removeFile(file) {
-  await ElMessageBox.confirm(`¿Borrar el archivo “${file.originalName}”?`, 'Confirmar', {
-    confirmButtonText: 'Borrar',
-    cancelButtonText: 'Cancelar',
-    type: 'warning',
-  })
-
-  try {
-    await http.delete(
-      `/api/subjects/${encodeURIComponent(file.subjectId)}/files/${encodeURIComponent(file.id)}`,
-    )
-    files.value = files.value.filter((item) => item.id !== file.id)
-    ElMessage.success('Archivo borrado.')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo borrar el archivo.')
-  }
-}
-
-async function extractText(file) {
-  extractingId.value = file.id
-
-  try {
-    const { data } = await http.post(
-      `/api/subjects/${encodeURIComponent(file.subjectId)}/files/${encodeURIComponent(file.id)}/ocr`,
-    )
-    files.value = files.value.map((item) => (item.id === file.id ? data.file : item))
-    ElMessage.success('Texto extraído del archivo.')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo extraer el texto.')
-  } finally {
-    extractingId.value = null
-  }
-}
-
-async function generateMarkdown(file) {
-  markdownId.value = file.id
-
-  try {
-    await http.post(
-      `/api/subjects/${encodeURIComponent(file.subjectId)}/files/${encodeURIComponent(file.id)}/markdown`,
-    )
-    files.value = files.value.map((item) => (item.id === file.id
-      ? { ...item, aiMarkdownStatus: 'pending', aiMarkdownError: null }
-      : item))
-    pollTicks = 0
-    ElMessage.success('Markdown en cola. Se genera en segundo plano.')
-    void runPendingTasks()
-    startPolling()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : 'No se pudo encolar el Markdown.')
-  } finally {
-    markdownId.value = null
-  }
-}
-
-onMounted(() => {
-  loadFiles().then(() => startPolling())
-})
+onMounted(loadFiles)
 watch(() => props.subjectId, () => {
   page.value = 1
-  loadFiles().then(() => startPolling())
+  loadFiles()
 })
 watch(() => sortedFiles.value.length, () => {
   if (page.value > totalPages.value) page.value = totalPages.value
 })
-onUnmounted(stopPolling)
 </script>
 
 <template>
@@ -517,65 +293,11 @@ onUnmounted(stopPolling)
       </template>
     </div>
 
-    <ul v-if="showFileList && pagedFiles.length" class="uploaded-files">
-      <li v-for="file in pagedFiles" :key="file.id" class="uploaded-file">
-        <div class="uploaded-file-main">
-          <el-icon><Document /></el-icon>
-          <a :href="mediaUrl(file.url)" target="_blank" rel="noopener">{{ file.originalName }}</a>
-          <span class="empty-hint">{{ formatSize(file.sizeBytes) }}</span>
-          <el-tag v-if="markdownLabel(file.aiMarkdownStatus)" size="small" :type="markdownTagType(file.aiMarkdownStatus)">
-            {{ markdownLabel(file.aiMarkdownStatus) }}
-          </el-tag>
-        </div>
-        <div class="uploaded-file-actions">
-          <el-button text type="primary" size="small" @click="openOriginal(file)">
-            Ver original
-          </el-button>
-          <el-button v-if="file.pdfUrl" text type="primary" size="small" @click="openPdf(file)">
-            Ver PDF
-          </el-button>
-          <el-button
-            v-if="file.aiMarkdown"
-            text
-            type="primary"
-            size="small"
-            @click="downloadMarkdown(file)"
-          >
-            Descargar MD
-          </el-button>
-          <el-button
-            v-if="isImage(file)"
-            text
-            size="small"
-            :loading="extractingId === file.id"
-            @click="extractText(file)"
-          >
-            {{ file.ocrText ? 'Repetir OCR' : 'Extraer texto' }}
-          </el-button>
-          <el-button
-            text
-            size="small"
-            :loading="markdownId === file.id || file.aiMarkdownStatus === 'processing'"
-            :disabled="file.aiMarkdownStatus === 'pending'"
-            @click="generateMarkdown(file)"
-          >
-            {{ file.aiMarkdown ? 'Repetir Markdown' : (file.aiMarkdownStatus === 'failed' ? 'Reintentar' : 'Generar Markdown') }}
-          </el-button>
-          <el-button text type="danger" size="small" @click="removeFile(file)">Borrar</el-button>
-        </div>
-        <p v-if="file.aiMarkdownError" class="file-markdown-error">
-          {{ file.aiMarkdownError }}
-        </p>
-        <details v-if="file.aiMarkdown" class="file-markdown">
-          <summary>Ver Markdown generado (se usa como contexto de la IA)</summary>
-          <MarkdownView :source="file.aiMarkdown" />
-        </details>
-        <div v-if="file.ocrText" class="file-ocr">
-          <span class="subject-card-label">Texto extraído (OCR)</span>
-          <pre>{{ file.ocrText }}</pre>
-        </div>
-      </li>
-    </ul>
+    <SubjectFileList
+      v-if="showFileList && pagedFiles.length"
+      :files="pagedFiles"
+      @refresh="loadFiles"
+    />
 
     <div v-if="showFileList && sortedFiles.length > PAGE_SIZE" class="uploaded-files-pagination">
       <el-pagination
@@ -641,42 +363,5 @@ onUnmounted(stopPolling)
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="originalDialogVisible"
-      :title="`Original · ${activeOriginalFile?.originalName || 'archivo'}`"
-      width="90vw"
-      top="5vh"
-      class="original-file-dialog wide-dialog"
-    >
-      <div class="original-file-preview">
-        <img
-          v-if="originalKind === 'image'"
-          :src="originalSrc"
-          :alt="activeOriginalFile?.originalName"
-        />
-        <iframe
-          v-else-if="originalKind === 'pdf'"
-          :src="originalSrc"
-          :title="activeOriginalFile?.originalName"
-        />
-        <p v-else class="empty-hint">
-          Este tipo de archivo no se puede previsualizar: usá “Descargar” para abrirlo.
-        </p>
-      </div>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="originalDialogVisible = false">Cerrar</el-button>
-          <el-button @click="shareOriginal">Compartir</el-button>
-          <el-button
-            tag="a"
-            type="primary"
-            :href="mediaUrl(activeOriginalFile?.url)"
-            :download="activeOriginalFile?.originalName || 'archivo'"
-          >
-            Descargar
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
   </el-card>
 </template>
