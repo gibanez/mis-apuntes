@@ -1334,6 +1334,15 @@ body,
   justify-self: start;
 }
 
+/* The note dialog has five actions once it can be copied and read aloud. */
+.note-dialog-footer {
+  flex-wrap: wrap;
+}
+
+.note-dialog-footer .el-button {
+  flex: 1 1 130px;
+}
+
 @media (max-width: 900px) {
   .app-header {
     padding: 0 16px;

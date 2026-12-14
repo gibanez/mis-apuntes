@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAiStore } from '../stores/ai'
@@ -9,7 +9,10 @@ import MarkdownView from '../components/MarkdownView.vue'
 import SubjectAiPanel from '../components/SubjectAiPanel.vue'
 import SubjectFileList from '../components/SubjectFileList.vue'
 import SubjectFileUploader from '../components/SubjectFileUploader.vue'
+import { copyText } from '../utils/downloads'
 import { markdownLabel } from '../utils/fileStatus'
+import { markdownToPlainText } from '../utils/markdownToPlainText'
+import { speakText, speechSupported, stopSpeech } from '../utils/speech'
 
 const props = defineProps({
   subjectSlug: { type: String, required: true },
@@ -32,6 +35,9 @@ const noteDialogVisible = ref(false)
 const noteMode = ref('view')
 const activeNoteIndex = ref(0)
 const noteDraft = reactive({ title: '', content: '' })
+const noteAudioPlaying = ref(false)
+const notePlainText = computed(() => markdownToPlainText(noteDraft.content, { keepCode: false }))
+const canUseNoteText = computed(() => Boolean(notePlainText.value))
 
 const associateDialogVisible = ref(false)
 const associateSelection = ref([])
@@ -183,6 +189,11 @@ async function load() {
 
 watch(() => [props.subjectSlug, props.sectionSlug], load, { immediate: true })
 watch(() => [route.query.note, route.query.tab], applyQueryView)
+watch(noteDialogVisible, (open) => {
+  if (!open) stopNoteAudio()
+})
+watch(noteMode, () => stopNoteAudio())
+onUnmounted(stopNoteAudio)
 
 function backToSubject() {
   router.push({
@@ -292,7 +303,53 @@ function openNewNote() {
 
 function editCurrentNote() {
   if (noteMode.value !== 'view') return
+  stopNoteAudio()
   noteMode.value = 'edit'
+}
+
+function stopNoteAudio() {
+  stopSpeech()
+  noteAudioPlaying.value = false
+}
+
+function toggleNoteAudio() {
+  if (noteAudioPlaying.value) {
+    stopNoteAudio()
+    return
+  }
+
+  const text = notePlainText.value
+  if (!text) {
+    ElMessage.warning('Esta nota no tiene texto para leer.')
+    return
+  }
+  if (!speechSupported()) {
+    ElMessage.error('Este navegador no puede leer el texto en voz alta.')
+    return
+  }
+
+  noteAudioPlaying.value = true
+  const started = speakText(text, {
+    onEnd: () => {
+      noteAudioPlaying.value = false
+    },
+    onError: () => {
+      noteAudioPlaying.value = false
+      ElMessage.error('No se pudo leer la nota en voz alta.')
+    },
+  })
+  if (!started) noteAudioPlaying.value = false
+}
+
+async function copyNoteText() {
+  const text = notePlainText.value
+  if (!text) {
+    ElMessage.warning('Esta nota no tiene texto para copiar.')
+    return
+  }
+
+  if (await copyText(text)) ElMessage.success('Texto de la nota copiado.')
+  else ElMessage.error('No se pudo copiar el texto de la nota.')
 }
 
 function cancelNoteEdit() {
@@ -352,6 +409,8 @@ async function saveAiAnswerAsNote({ index, title, content }) {
 async function removeNote(index) {
   const note = notes.value[index]
   if (!note) return
+
+  stopNoteAudio()
 
   try {
     await ElMessageBox.confirm(
@@ -555,10 +614,18 @@ async function onFileUploaded() {
         </el-form-item>
       </el-form>
       <template #footer>
-        <div class="dialog-footer">
+        <div class="dialog-footer note-dialog-footer">
           <template v-if="noteMode === 'view'">
             <el-button @click="noteDialogVisible = false">Cerrar</el-button>
             <el-button type="danger" plain @click="removeNote(activeNoteIndex)">Borrar</el-button>
+            <el-button :disabled="!canUseNoteText" @click="copyNoteText">Copiar texto</el-button>
+            <el-button
+              :disabled="!canUseNoteText"
+              :type="noteAudioPlaying ? 'warning' : 'default'"
+              @click="toggleNoteAudio"
+            >
+              {{ noteAudioPlaying ? 'Detener' : 'Escuchar' }}
+            </el-button>
             <el-button type="primary" @click="editCurrentNote">Editar</el-button>
           </template>
           <template v-else>
