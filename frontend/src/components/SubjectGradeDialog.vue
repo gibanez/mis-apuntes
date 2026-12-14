@@ -19,7 +19,7 @@ const newImages = ref([])
 const selectedExistingIds = ref([])
 
 const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-const MAX_SIZE = 10 * 1024 * 1024
+const MAX_SIZE = 25 * 1024 * 1024
 
 const form = reactive({
   grade: '',
@@ -71,7 +71,7 @@ function pickImages(event) {
     }
 
     if (file.size > MAX_SIZE) {
-      ElMessage.warning(`“${file.name}” supera los 10 MB.`)
+      ElMessage.warning(`"${file.name}" supera los 25 MB.`)
       continue
     }
 
@@ -205,7 +205,7 @@ async function submit() {
           @change="pickImages"
         />
         <el-button size="small" @click="fileInput?.click()">+ Agregar imágenes</el-button>
-        <span class="section-hint">JPG, PNG, WebP o GIF · hasta 10 MB cada una.</span>
+        <span class="section-hint">JPG, PNG, WebP o GIF � hasta 25 MB cada una.</span>
       </el-form-item>
     </el-form>
 

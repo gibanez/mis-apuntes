@@ -14,7 +14,7 @@ use Ramsey\Uuid\Uuid;
  */
 final class SubjectFile
 {
-    public const MAX_SIZE_BYTES = 10485760; // 10 MB
+    public const MAX_SIZE_BYTES = 26214400; // 25 MB
 
     /**
      * Class recordings are long, so audio gets its own limit. The value is

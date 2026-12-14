@@ -168,7 +168,10 @@ final class SubjectImageController
         }
 
         if ($sizeBytes <= 0 || $sizeBytes > SubjectFile::MAX_SIZE_BYTES) {
-            throw new InvalidArgumentException('File size must be between 1 byte and 10 MB.');
+            throw new InvalidArgumentException(sprintf(
+                'File size must be between 1 byte and %d MB.',
+                (int) (SubjectFile::MAX_SIZE_BYTES / (1024 * 1024))
+            ));
         }
 
         return [

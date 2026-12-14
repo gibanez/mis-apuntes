@@ -60,7 +60,7 @@ test('normaliza un m4a aunque el servidor lo detecte como video mp4', function (
     expect($file->isAudio())->toBeTrue();
 });
 
-test('los audios aceptan hasta 100 MB y el resto sigue en 10 MB', function (): void {
+test('los audios aceptan hasta 100 MB y el resto sigue en 25 MB', function (): void {
     $audio = SubjectFile::create(
         'subject-1',
         'clase.m4a',
@@ -73,7 +73,7 @@ test('los audios aceptan hasta 100 MB y el resto sigue en 10 MB', function (): v
     expect(SubjectFile::maxSizeForMime('audio/mpeg'))->toBe(SubjectFile::MAX_AUDIO_SIZE_BYTES);
     expect(SubjectFile::maxSizeForMime('application/pdf'))->toBe(SubjectFile::MAX_SIZE_BYTES);
     expect(SubjectFile::sizeErrorMessage('audio/mpeg'))->toBe('File size must be between 1 byte and 100 MB.');
-    expect(SubjectFile::sizeErrorMessage('application/pdf'))->toBe('File size must be between 1 byte and 10 MB.');
+    expect(SubjectFile::sizeErrorMessage('application/pdf'))->toBe('File size must be between 1 byte and 25 MB.');
 
     expect(function (): void {
         SubjectFile::create(

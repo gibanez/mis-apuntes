@@ -14,7 +14,7 @@ const props = defineProps({
 
 const emit = defineEmits(['uploaded'])
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 const MAX_LISTED_FILES = 5
 const PAGE_SIZE = 10
 
@@ -128,9 +128,9 @@ function handlePickedFiles(picked) {
   })
 
   if (oversized.length === 1) {
-    ElMessage.warning(`“${oversized[0]}” supera los 10 MB y no se subió.`)
+    ElMessage.warning(`"${oversized[0]}" supera los 25 MB y no se subió.`)
   } else if (oversized.length > 1) {
-    ElMessage.warning(`${oversized.length} archivos superan los 10 MB y no se subieron.`)
+    ElMessage.warning(`${oversized.length} archivos superan los 25 MB y no se subieron.`)
   }
 
   if (audios.length) {

@@ -39,7 +39,7 @@ const imagePreviewUrl = ref('')
 const removeImage = ref(false)
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 const PRESET_COLORS = ['#409EFF', '#67C23A', '#E6A23C', '#F56C6C', '#909399', '#9B59B6']
 const emojiOptions = SUBJECT_EMOJIS
@@ -495,7 +495,7 @@ async function submit() {
                       Quitar imagen
                     </el-button>
                   </div>
-                  <span class="section-hint">JPG, PNG, WebP o GIF. Hasta 10 MB. Una sola imagen por materia.</span>
+                  <span class="section-hint">JPG, PNG, WebP o GIF. Hasta 25 MB. Una sola imagen por materia.</span>
                 </el-form-item>
               </div>
             </div>
